@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,8 +29,9 @@ public class TranscodingService {
     private String bucketName;
 
     // resolution definitions
+    // each row: width, height, bitrate(kbps)
     private static final int[][] RESOLUTIONS = {
-            {1280, 720,  2000},   // 720p  — width, height, bitrate(kbps)
+            {1280, 720,  2000},   // 720p
             {854,  480,  1000},   // 480p
             {640,  360,  600}     // 360p
     };
@@ -57,6 +57,11 @@ public class TranscodingService {
             log.info("Raw video downloaded: {} bytes",
                     Files.size(rawVideoPath));
 
+            // build watermark text once — reused for all resolutions
+            // burned into every frame at 8% opacity
+            // nearly invisible but traceable if video is leaked
+            String watermarkText = "LMS-L" + lessonId;
+
             // transcode to each resolution
             List<String> m3u8Keys = new ArrayList<>();
 
@@ -74,10 +79,11 @@ public class TranscodingService {
 
                 Path m3u8Path = outputDir.resolve("index.m3u8");
 
-                // run FFmpeg
+                // run FFmpeg with watermark text
                 boolean success = runFFmpeg(
                         rawVideoPath, m3u8Path,
-                        width, height, bitrate
+                        width, height, bitrate,
+                        watermarkText             // ← pass watermark text
                 );
 
                 if (success) {
@@ -111,7 +117,7 @@ public class TranscodingService {
                     "Transcoding failed: " + e.getMessage()
             );
         } finally {
-            // always clean up temp files
+            // always clean up temp files regardless of success/failure
             if (tempDir != null) {
                 cleanupTempDir(tempDir);
             }
@@ -122,14 +128,24 @@ public class TranscodingService {
 
     private boolean runFFmpeg(Path inputPath, Path outputM3u8,
                               int width, int height,
-                              int bitrate) throws IOException,
-            InterruptedException {
-        // FFmpeg command to convert to HLS format
+                              int bitrate,
+                              String watermarkText)  // ← watermark param
+            throws IOException, InterruptedException {
+
         List<String> command = List.of(
                 "ffmpeg",
-                "-i", inputPath.toString(),         // input file
-                "-vf", "scale=" + width + ":" + height,  // resolution
-                "-c:v", "libx264",                  // video codec
+                "-i", inputPath.toString(),
+                "-vf",
+                // scale to target resolution first
+                // then burn watermark into every frame
+                "scale=" + width + ":" + height + "," +
+                        "drawtext=" +
+                        "text='" + watermarkText + "':" +
+                        "fontsize=14:" +
+                        "fontcolor=white@0.08:" +  // 8% opacity — nearly invisible
+                        "x=10:" +                   // 10px from left edge
+                        "y=10",                     // 10px from top edge
+                "-c:v", "libx264",                  // video codec H.264
                 "-b:v", bitrate + "k",              // video bitrate
                 "-c:a", "aac",                      // audio codec
                 "-b:a", "128k",                     // audio bitrate
@@ -138,7 +154,7 @@ public class TranscodingService {
                 "-hls_segment_filename",
                 outputM3u8.getParent()
                         .resolve("segment_%03d.ts").toString(),
-                outputM3u8.toString(),              // output .m3u8 file
+                outputM3u8.toString(),
                 "-y"                                // overwrite if exists
         );
 
@@ -146,7 +162,7 @@ public class TranscodingService {
         pb.redirectErrorStream(true);
         Process process = pb.start();
 
-        // log FFmpeg output
+        // log FFmpeg output for debugging
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(process.getInputStream()))) {
             String line;
@@ -156,6 +172,14 @@ public class TranscodingService {
         }
 
         int exitCode = process.waitFor();
+
+        if (exitCode == 0) {
+            log.info("FFmpeg succeeded for {}x{}", width, height);
+        } else {
+            log.error("FFmpeg failed with exit code: {} for {}x{}",
+                    exitCode, width, height);
+        }
+
         return exitCode == 0;
     }
 
@@ -176,7 +200,6 @@ public class TranscodingService {
                                      Path outputDir) throws IOException {
         String m3u8Key = null;
 
-        // upload all files in the resolution directory
         File[] files = outputDir.toFile().listFiles();
         if (files != null) {
             for (File file : files) {
@@ -197,24 +220,21 @@ public class TranscodingService {
                 }
             }
         }
+
         return m3u8Key;
     }
 
     private String generateMasterPlaylist(Long lessonId,
                                           List<String> m3u8Keys,
                                           Path tempDir) throws IOException {
-        // HLS master playlist tells the player about available qualities
+        // HLS master playlist — tells player about available qualities
+        // player automatically picks best quality based on bandwidth
         StringBuilder master = new StringBuilder();
         master.append("#EXTM3U\n");
         master.append("#EXT-X-VERSION:3\n\n");
 
-        int[][] bandwidths = {
-                {2000000},  // 720p — 2 Mbps
-                {1000000},  // 480p — 1 Mbps
-                {600000}    // 360p — 600 Kbps
-        };
-
-        String[] names = {"720p", "480p", "360p"};
+        int[] bandwidths   = {2000000, 1000000, 600000};
+        String[] names     = {"720p", "480p", "360p"};
         String[] resolutions = {"1280x720", "854x480", "640x360"};
 
         for (int i = 0; i < m3u8Keys.size(); i++) {
@@ -224,11 +244,10 @@ public class TranscodingService {
                 String name = parts[0];
                 String key  = parts[1];
 
-                // find index for this resolution
                 int idx = List.of(names).indexOf(name);
                 if (idx >= 0) {
                     master.append("#EXT-X-STREAM-INF:BANDWIDTH=")
-                            .append(bandwidths[idx][0])
+                            .append(bandwidths[idx])
                             .append(",RESOLUTION=")
                             .append(resolutions[idx])
                             .append(",NAME=\"").append(name).append("\"\n")
@@ -237,13 +256,13 @@ public class TranscodingService {
             }
         }
 
-        // save master playlist to temp file
+        // save to temp file and upload to S3
         Path masterPath = tempDir.resolve("master.m3u8");
         Files.writeString(masterPath, master.toString());
 
-        // upload master playlist to S3
         String masterKey = "videos/hls/lesson-" + lessonId
                 + "/master.m3u8";
+
         s3Client.putObject(
                 PutObjectRequest.builder()
                         .bucket(bucketName)

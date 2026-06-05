@@ -88,4 +88,4 @@ aws:
     bucket-name: lms-media-bucket
     access-key: test                   # LocalStack accepts any value
     secret-key: test                   # LocalStack accepts any value
-    presigned-url-expiry: 60           # in seconds
+    presigned-url-expiry: 10           # in seconds
