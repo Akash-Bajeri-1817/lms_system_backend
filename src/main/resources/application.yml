@@ -3,48 +3,53 @@ spring:
     name: lms-backend
 
   datasource:
-    url: jdbc:postgresql://localhost:5433/lms_db?options=-c%20timezone=Asia/Kolkata
-    username: lms_user
-    password: root
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/lms_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
       ddl-auto: validate          # Flyway manages schema, not Hibernate
-    show-sql: true                # print every SQL query in console
+    show-sql: ${JPA_SHOW_SQL:true}
     properties:
       hibernate:
-        format_sql: true          # make SQL readable in console
+        format_sql: ${JPA_FORMAT_SQL:true}
 
   flyway:
     enabled: true
     baseline-on-migrate: true
 
+  servlet:
+    multipart:
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:500MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:500MB}
+
   mail:
-    host: smtp.gmail.com
-    port: 587
-    username: akashbajeri18@gmail.com
-    password: jadd kqxm vwbv pbor
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
     properties:
       mail:
         smtp:
-          auth: true
+          auth: ${MAIL_SMTP_AUTH:true}
           starttls:
-            enable: true
-            required: true
+            enable: ${MAIL_STARTTLS_ENABLE:true}
+            required: ${MAIL_STARTTLS_REQUIRED:true}
 
   elasticsearch:
-    uris: http://localhost:9200
+    uris: ${ELASTICSEARCH_URIS:http://localhost:9200}
     connection-timeout: 10s
     socket-timeout: 30s
 
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
     consumer:
-      group-id: lms-transcoding-group
+      group-id: ${KAFKA_CONSUMER_GROUP:lms-transcoding-group}
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
@@ -52,22 +57,23 @@ spring:
         spring.json.trusted.packages: "com.lms.*"
 
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
 
 logging:
   level:
-    com.lms: DEBUG                # see all your own code's logs
-    org.springframework.security: DEBUG   # see security decisions
+    com.lms: ${LOG_LEVEL_APP:DEBUG}
+    org.springframework.security: ${LOG_LEVEL_SECURITY:DEBUG}
 
-application:                      # Root application key
+application:
+  base-url: ${APP_BASE_URL:http://localhost:8080}
   security:
     jwt:
-      secret-key: 3f8a9b2c1d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0
-      access-token-expiration: 900000        # 15 minutes in ms
-      refresh-token-expiration: 604800000    # 7 days in ms
+      secret-key: ${JWT_SECRET_KEY}         # Base64-encoded key (>= 256 bits / 32 bytes)
+      access-token-expiration: ${JWT_ACCESS_EXPIRATION_MS:900000}       # 15 minutes
+      refresh-token-expiration: ${JWT_REFRESH_EXPIRATION_MS:604800000}  # 7 days
   mail:
-    from: akashbajeri18@gmail.com
-    from-name: LMS Platform
+    from: ${MAIL_FROM:noreply@lms.local}
+    from-name: ${MAIL_FROM_NAME:LMS Platform}
 
 springdoc:
   api-docs:
@@ -77,15 +83,15 @@ springdoc:
     tags-sorter: alpha
 
 razorpay:
-  key-id: rzp_test_SuQJvcU5v8A9Fy
-  key-secret: Lo8Cau0BFPZRHH5SVRc5vGyo
-  currency: INR
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  currency: ${RAZORPAY_CURRENCY:INR}
 
 aws:
   s3:
-    endpoint: http://localhost:4566    # LocalStack endpoint
-    region: us-east-1
-    bucket-name: lms-media-bucket
-    access-key: test                   # LocalStack accepts any value
-    secret-key: test                   # LocalStack accepts any value
-    presigned-url-expiry: 10           # in seconds
+    endpoint: ${AWS_S3_ENDPOINT:http://localhost:4566}
+    region: ${AWS_S3_REGION:us-east-1}
+    bucket-name: ${AWS_S3_BUCKET_NAME:lms-media-bucket}
+    access-key: ${AWS_S3_ACCESS_KEY}
+    secret-key: ${AWS_S3_SECRET_KEY}
+    presigned-url-expiry: ${AWS_S3_PRESIGNED_EXPIRY_MINUTES:10}         # in minutes
