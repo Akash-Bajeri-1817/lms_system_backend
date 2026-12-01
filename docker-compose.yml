@@ -1,5 +1,3 @@
-version: '3.9'
-
 services:
   postgres:
     image: postgres:16
@@ -14,7 +12,28 @@ services:
       - "5433:5432"
     volumes:
       - lms-postgres-data:/var/lib/postgresql/data
-    restart: unless-stopped   # add this line
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lms_user -d lms_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: lms-rustfs
+    environment:
+      - RUSTFS_ADDRESS=0.0.0.0:9000
+      - RUSTFS_CONSOLE_ADDRESS=0.0.0.0:9001
+      - RUSTFS_CONSOLE_ENABLE=true
+      - RUSTFS_ACCESS_KEY=rustfsadmin
+      - RUSTFS_SECRET_KEY=rustfsadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - lms-rustfs-data:/data
+    restart: unless-stopped
 
   elasticsearch:
     image: elasticsearch:8.13.0
@@ -25,45 +44,41 @@ services:
       - ES_JAVA_OPTS=-Xms512m -Xmx512m
     ports:
       - "9200:9200"
+    volumes:
+      - lms-es-data:/usr/share/elasticsearch/data
     restart: unless-stopped
 
-  localstack:
-      image: localstack/localstack
-      container_name: localstack
-      ports:
-        - "4566:4566"
-      environment:
-        - LOCALSTACK_AUTH_TOKEN=ls-vEQeQaBI-PuPu-WuKU-PoGi-3508967389c2
-        - SERVICES=s3
-        - DEFAULT_REGION=us-east-1
-      restart: unless-stopped
-
-  zookeeper:
-      image: confluentinc/cp-zookeeper:7.6.0
-      container_name: lms-zookeeper
-      environment:
-        ZOOKEEPER_CLIENT_PORT: 2181
-        ZOOKEEPER_TICK_TIME: 2000
-      ports:
-        - "2181:2181"
-      restart: unless-stopped
-
   kafka:
-      image: confluentinc/cp-kafka:7.6.0
-      container_name: lms-kafka
-      depends_on:
-        - zookeeper
-      environment:
-        KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-        KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
-        KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
-        KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-        KAFKA_AUTO_CREATE_TOPICS_ENABLE: true
-      ports:
-        - "9092:9092"
-      restart: unless-stopped
+    image: apache/kafka:3.9.0
+    container_name: lms-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports:
+      - "9092:9092"
+    volumes:
+      - lms-kafka-data:/var/lib/kafka/data
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: lms-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    restart: unless-stopped
 
 volumes:
-    lms-postgres-data:
-
-
+  lms-postgres-data:
+  lms-rustfs-data:
+  lms-es-data:
+  lms-kafka-data:
