@@ -1,0 +1,42 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:lms_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+  flyway:
+    enabled: true
+
+  kafka:
+    listener:
+      auto-startup: false
+
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.elasticsearch.ElasticsearchDataAutoConfiguration
+      - org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchClientAutoConfiguration
+
+management:
+  health:
+    mail:
+      enabled: false
+    elasticsearch:
+      enabled: false
+
+application:
+  security:
+    jwt:
+      secret-key: dGVzdEp3dFNlY3JldEtleUZvclVuaXRBbmRJbnRlZ3JhdGlvbjMyQnl0ZXM=
+
+aws:
+  s3:
+    endpoint: http://localhost:9000
+    access-key: test-access-key
+    secret-key: test-secret-key
+    auto-create-bucket: false

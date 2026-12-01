@@ -5,35 +5,36 @@ import com.google.zxing.WriterException;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
-import com.itextpdf.io.image.ImageDataFactory;
-import com.itextpdf.kernel.colors.ColorConstants;
-import com.itextpdf.kernel.colors.DeviceRgb;
-import com.itextpdf.kernel.font.PdfFont;
-import com.itextpdf.kernel.font.PdfFontFactory;
-import com.itextpdf.kernel.geom.PageSize;
-import com.itextpdf.kernel.pdf.PdfDocument;
-import com.itextpdf.kernel.pdf.PdfWriter;
-import com.itextpdf.kernel.pdf.canvas.draw.SolidLine;
-import com.itextpdf.layout.Document;
-import com.itextpdf.layout.element.Image;
-import com.itextpdf.layout.element.LineSeparator;
-import com.itextpdf.layout.element.Paragraph;
-import com.itextpdf.layout.element.Table;
-import com.itextpdf.layout.properties.HorizontalAlignment;
-import com.itextpdf.layout.properties.TextAlignment;
-import com.itextpdf.layout.properties.UnitValue;
 import com.lms.progress.entity.Certificate;
+import com.lowagie.text.Chunk;
+import com.lowagie.text.Document;
+import com.lowagie.text.DocumentException;
+import com.lowagie.text.Element;
+import com.lowagie.text.Font;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.Image;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Rectangle;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfWriter;
+import com.lowagie.text.pdf.draw.LineSeparator;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.ImageIO;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
+/**
+ * Generates PDF completion certificates with embedded verification QR codes using OpenPDF.
+ */
 @Slf4j
 @Service
 public class CertificatePdfService {
@@ -41,188 +42,143 @@ public class CertificatePdfService {
     @Value("${application.base-url:http://localhost:8080}")
     private String baseUrl;
 
-    // main method — generates PDF as byte array
+    /**
+     * Renders a landscape A4 certificate PDF as a byte array.
+     */
     public byte[] generateCertificate(Certificate certificate)
             throws IOException, WriterException {
 
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        PdfWriter writer = new PdfWriter(outputStream);
-        PdfDocument pdf = new PdfDocument(writer);
+        Document document = new Document(PageSize.A4.rotate(), 60, 60, 40, 40);
 
-        // landscape orientation — certificates look better wide
-        Document document = new Document(pdf, PageSize.A4.rotate());
-        document.setMargins(40, 60, 40, 60);
+        try {
+            PdfWriter.getInstance(document, outputStream);
+            document.open();
 
-        // colors
-        DeviceRgb primaryColor   = new DeviceRgb(79, 70, 229);   // indigo
-        DeviceRgb goldColor      = new DeviceRgb(217, 174, 78);   // gold
-        DeviceRgb lightGray      = new DeviceRgb(248, 248, 248);
-        DeviceRgb darkGray       = new DeviceRgb(75, 75, 75);
+            Color primaryColor = new Color(79, 70, 229);
+            Color goldColor = new Color(217, 174, 78);
+            Color darkGray = new Color(75, 75, 75);
+            Color titleDark = new Color(30, 30, 30);
 
-        // fonts
-        PdfFont boldFont    = PdfFontFactory.createFont(
-                com.itextpdf.io.font.constants.StandardFonts.HELVETICA_BOLD);
-        PdfFont regularFont = PdfFontFactory.createFont(
-                com.itextpdf.io.font.constants.StandardFonts.HELVETICA);
-        PdfFont italicFont  = PdfFontFactory.createFont(
-                com.itextpdf.io.font.constants.StandardFonts.HELVETICA_OBLIQUE);
+            Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 28, primaryColor);
+            Font subtitleFont = FontFactory.getFont(FontFactory.HELVETICA_OBLIQUE, 20, darkGray);
+            Font bodyFont = FontFactory.getFont(FontFactory.HELVETICA, 14, darkGray);
+            Font studentFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 34, primaryColor);
+            Font courseFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 24, titleDark);
+            Font labelFont = FontFactory.getFont(FontFactory.HELVETICA, 10, darkGray);
+            Font valueFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12, darkGray);
 
-        // ── HEADER ───────────────────────────────────────────────────
+            Paragraph brand = new Paragraph("LMS PLATFORM", headerFont);
+            brand.setAlignment(Element.ALIGN_CENTER);
+            brand.setSpacingAfter(8f);
+            document.add(brand);
 
-        // platform name
-        document.add(new Paragraph("LMS PLATFORM")
-                .setFont(boldFont)
-                .setFontSize(28)
-                .setFontColor(primaryColor)
-                .setTextAlignment(TextAlignment.CENTER)
-                .setMarginBottom(4));
+            LineSeparator topLine = new LineSeparator(2f, 100f, goldColor, Element.ALIGN_CENTER, -2f);
+            document.add(new Chunk(topLine));
+            document.add(Chunk.NEWLINE);
 
-        // gold line under header
-        SolidLine line = new SolidLine(2f);
-        line.setColor(goldColor);
-        document.add(new LineSeparator(line).setMarginBottom(20));
+            Paragraph title = new Paragraph("Certificate of Completion", subtitleFont);
+            title.setAlignment(Element.ALIGN_CENTER);
+            title.setSpacingBefore(14f);
+            title.setSpacingAfter(26f);
+            document.add(title);
 
-        // certificate title
-        document.add(new Paragraph("Certificate of Completion")
-                .setFont(italicFont)
-                .setFontSize(20)
-                .setFontColor(darkGray)
-                .setTextAlignment(TextAlignment.CENTER)
-                .setMarginBottom(30));
+            Paragraph certifies = new Paragraph("This certifies that", bodyFont);
+            certifies.setAlignment(Element.ALIGN_CENTER);
+            certifies.setSpacingAfter(10f);
+            document.add(certifies);
 
-        // ── BODY ─────────────────────────────────────────────────────
+            String studentName = certificate.getStudent().getFirstName() + " "
+                    + certificate.getStudent().getLastName();
+            Paragraph studentParagraph = new Paragraph(studentName, studentFont);
+            studentParagraph.setAlignment(Element.ALIGN_CENTER);
+            studentParagraph.setSpacingAfter(12f);
+            document.add(studentParagraph);
 
-        document.add(new Paragraph("This certifies that")
-                .setFont(regularFont)
-                .setFontSize(14)
-                .setFontColor(darkGray)
-                .setTextAlignment(TextAlignment.CENTER)
-                .setMarginBottom(10));
+            Paragraph completedText = new Paragraph("has successfully completed", bodyFont);
+            completedText.setAlignment(Element.ALIGN_CENTER);
+            completedText.setSpacingAfter(10f);
+            document.add(completedText);
 
-        // student name — largest text on page
-        document.add(new Paragraph(
-                certificate.getStudent().getFirstName() + " " +
-                        certificate.getStudent().getLastName())
-                .setFont(boldFont)
-                .setFontSize(36)
-                .setFontColor(primaryColor)
-                .setTextAlignment(TextAlignment.CENTER)
-                .setMarginBottom(10));
+            Paragraph courseTitle = new Paragraph(certificate.getCourse().getTitle(), courseFont);
+            courseTitle.setAlignment(Element.ALIGN_CENTER);
+            courseTitle.setSpacingAfter(28f);
+            document.add(courseTitle);
 
-        document.add(new Paragraph("has successfully completed")
-                .setFont(regularFont)
-                .setFontSize(14)
-                .setFontColor(darkGray)
-                .setTextAlignment(TextAlignment.CENTER)
-                .setMarginBottom(10));
+            LineSeparator bottomLine = new LineSeparator(1f, 100f, goldColor, Element.ALIGN_CENTER, -2f);
+            document.add(new Chunk(bottomLine));
+            document.add(Chunk.NEWLINE);
 
-        // course name
-        document.add(new Paragraph(certificate.getCourse().getTitle())
-                .setFont(boldFont)
-                .setFontSize(24)
-                .setFontColor(new DeviceRgb(30, 30, 30))
-                .setTextAlignment(TextAlignment.CENTER)
-                .setMarginBottom(30));
+            PdfPTable footer = new PdfPTable(3);
+            footer.setWidthPercentage(100);
+            footer.setSpacingBefore(16f);
 
-        // gold separator
-        SolidLine line2 = new SolidLine(1f);
-        line2.setColor(goldColor);
-        document.add(new LineSeparator(line2).setMarginBottom(20));
+            LocalDateTime issuedAt = certificate.getIssuedAt() != null
+                    ? certificate.getIssuedAt()
+                    : LocalDateTime.now();
+            String formattedDate = issuedAt.format(DateTimeFormatter.ofPattern("MMMM dd, yyyy"));
 
-        // ── FOOTER — date, cert number, QR code ──────────────────────
+            footer.addCell(createFooterCell("Issue Date", formattedDate, labelFont, valueFont));
+            footer.addCell(createFooterCell(
+                    "Certificate Number",
+                    certificate.getCertificateNumber(),
+                    labelFont,
+                    valueFont
+            ));
 
-        // two column table for footer
-        Table footer = new Table(UnitValue.createPercentArray(
-                new float[]{1, 1, 1}))
-                .setWidth(UnitValue.createPercentValue(100));
+            String verifyUrl = baseUrl + "/api/progress/certificates/verify/"
+                    + certificate.getCertificateNumber();
+            byte[] qrBytes = generateQRCode(verifyUrl, 120, 120);
+            Image qrImage = Image.getInstance(qrBytes);
+            qrImage.scaleAbsolute(72f, 72f);
+            qrImage.setAlignment(Element.ALIGN_CENTER);
 
-        // left cell — issue date
-        String formattedDate = certificate.getIssuedAt()
-                .format(DateTimeFormatter.ofPattern("MMMM dd, yyyy"));
+            PdfPCell qrCell = new PdfPCell();
+            qrCell.setBorder(Rectangle.NO_BORDER);
+            qrCell.setHorizontalAlignment(Element.ALIGN_CENTER);
+            Paragraph scanLabel = new Paragraph("Scan to verify", labelFont);
+            scanLabel.setAlignment(Element.ALIGN_CENTER);
+            scanLabel.setSpacingAfter(4f);
+            qrCell.addElement(scanLabel);
+            qrCell.addElement(qrImage);
+            footer.addCell(qrCell);
 
-        footer.addCell(createFooterCell(
-                "Issue Date\n" + formattedDate,
-                regularFont, boldFont, darkGray
-        ));
+            document.add(footer);
+        } catch (DocumentException e) {
+            throw new IOException("Failed to build certificate PDF", e);
+        } finally {
+            if (document.isOpen()) {
+                document.close();
+            }
+        }
 
-        // center cell — certificate number
-        footer.addCell(createFooterCell(
-                "Certificate Number\n" + certificate.getCertificateNumber(),
-                regularFont, boldFont, darkGray
-        ));
-
-        // right cell — QR code
-        String verifyUrl = baseUrl + "/api/progress/certificates/verify/"
-                + certificate.getCertificateNumber();
-
-        byte[] qrBytes = generateQRCode(verifyUrl, 120, 120);
-        Image qrImage = new Image(ImageDataFactory.create(qrBytes))
-                .setWidth(80)
-                .setHeight(80)
-                .setHorizontalAlignment(HorizontalAlignment.CENTER);
-
-        com.itextpdf.layout.element.Cell qrCell =
-                new com.itextpdf.layout.element.Cell()
-                        .add(new Paragraph("Scan to verify")
-                                .setFont(regularFont)
-                                .setFontSize(9)
-                                .setFontColor(darkGray)
-                                .setTextAlignment(TextAlignment.CENTER))
-                        .add(qrImage)
-                        .setBorder(null)              // ← just set null directly
-                        .setTextAlignment(TextAlignment.CENTER);
-
-        // remove cell borders
-        qrCell.setBorder(null);
-        footer.addCell(qrCell);
-
-        document.add(footer);
-
-        document.close();
-
-        log.info("Certificate PDF generated for: {}",
-                certificate.getCertificateNumber());
-
+        log.info("Certificate PDF generated for: {}", certificate.getCertificateNumber());
         return outputStream.toByteArray();
     }
 
-    // ── HELPERS ──────────────────────────────────────────────────────
+    private PdfPCell createFooterCell(String label, String value, Font labelFont, Font valueFont) {
+        PdfPCell cell = new PdfPCell();
+        cell.setBorder(Rectangle.NO_BORDER);
+        cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
 
-    private com.itextpdf.layout.element.Cell createFooterCell(
-            String text, PdfFont regularFont,
-            PdfFont boldFont, DeviceRgb color) {
+        Paragraph labelPara = new Paragraph(label, labelFont);
+        labelPara.setAlignment(Element.ALIGN_CENTER);
+        labelPara.setSpacingAfter(4f);
+        cell.addElement(labelPara);
 
-        String[] parts = text.split("\n");
-        com.itextpdf.layout.element.Cell cell =
-                new com.itextpdf.layout.element.Cell();
-        cell.setBorder(null);
+        Paragraph valuePara = new Paragraph(value, valueFont);
+        valuePara.setAlignment(Element.ALIGN_CENTER);
+        cell.addElement(valuePara);
 
-        if (parts.length > 0) {
-            cell.add(new Paragraph(parts[0])
-                    .setFont(regularFont)
-                    .setFontSize(10)
-                    .setFontColor(color)
-                    .setTextAlignment(TextAlignment.CENTER));
-        }
-        if (parts.length > 1) {
-            cell.add(new Paragraph(parts[1])
-                    .setFont(boldFont)
-                    .setFontSize(12)
-                    .setFontColor(color)
-                    .setTextAlignment(TextAlignment.CENTER));
-        }
         return cell;
     }
 
     private byte[] generateQRCode(String content, int width, int height)
             throws WriterException, IOException {
         QRCodeWriter qrWriter = new QRCodeWriter();
-        BitMatrix bitMatrix = qrWriter.encode(
-                content, BarcodeFormat.QR_CODE, width, height
-        );
-
-        BufferedImage bufferedImage = MatrixToImageWriter
-                .toBufferedImage(bitMatrix);
+        BitMatrix bitMatrix = qrWriter.encode(content, BarcodeFormat.QR_CODE, width, height);
+        BufferedImage bufferedImage = MatrixToImageWriter.toBufferedImage(bitMatrix);
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         ImageIO.write(bufferedImage, "PNG", baos);
