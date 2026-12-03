@@ -1,9 +1,14 @@
 package com.lms.notification.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 @Service
 public class EmailTemplateService {
+
+    @Value("${application.base-url:http://localhost:8080}")
+    private String baseUrl = "http://localhost:8080";
 
     // every email shares this wrapper
     private String wrap(String content) {
@@ -38,13 +43,13 @@ public class EmailTemplateService {
                 <li>Learn at your own pace</li>
                 <li>Earn certificates on completion</li>
             </ul>
-            <a href="http://localhost:8080/api/courses/published"
+            <a href="%s/api/courses/published"
                style="background: #4F46E5; color: white; padding: 12px 24px;
                       border-radius: 6px; text-decoration: none;
                       display: inline-block; margin-top: 16px;">
                 Browse Courses
             </a>
-            """.formatted(firstName));
+            """.formatted(escape(firstName), baseUrl));
     }
 
     public String enrollmentEmail(String firstName, String courseTitle,
@@ -184,5 +189,24 @@ public class EmailTemplateService {
             <p>You're welcome to apply again after addressing the
                feedback above.</p>
             """.formatted(firstName, reason));
+    }
+
+    public String passwordResetEmail(String firstName, String resetToken) {
+        return wrap("""
+            <h2>Reset Your Password</h2>
+            <p>Hi %s,</p>
+            <p>We received a request to reset your LMS Platform password. Use the token below within 30 minutes:</p>
+            <div style="background: white; padding: 16px; border-radius: 8px;
+                        border-left: 4px solid #4F46E5; margin: 16px 0; word-break: break-all;">
+                <p style="margin: 0; font-family: monospace; font-size: 14px;" data-reset-token="%s">
+                    <strong>%s</strong>
+                </p>
+            </div>
+            <p>If you did not request a password reset, you can safely ignore this email.</p>
+            """.formatted(escape(firstName), escape(resetToken), escape(resetToken)));
+    }
+
+    private String escape(String value) {
+        return value == null ? "" : HtmlUtils.htmlEscape(value);
     }
 }

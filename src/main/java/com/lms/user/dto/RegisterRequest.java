@@ -9,16 +9,19 @@ import lombok.Data;
 public class RegisterRequest {
 
     @NotBlank(message = "First name is required")
+    @Size(max = 100, message = "First name must not exceed 100 characters")
     private String firstName;
 
     @NotBlank(message = "Last name is required")
+    @Size(max = 100, message = "Last name must not exceed 100 characters")
     private String lastName;
 
     @Email(message = "Must be a valid email")
     @NotBlank(message = "Email is required")
+    @Size(max = 255, message = "Email must not exceed 255 characters")
     private String email;
 
-    @Size(min = 8, message = "Password must be at least 8 characters")
+    @Size(min = 8, max = 100, message = "Password must be between 8 and 100 characters")
     @NotBlank(message = "Password is required")
     private String password;
 }
