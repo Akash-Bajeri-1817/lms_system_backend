@@ -1,0 +1,14 @@
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+spring:
+  jpa:
+    show-sql: false
+
+logging:
+  level:
+    com.lms: INFO
+    org.springframework.security: WARN

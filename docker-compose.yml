@@ -4,33 +4,33 @@ services:
     container_name: lms-postgres
     environment:
       POSTGRES_DB: lms_db
-      POSTGRES_USER: lms_user
-      POSTGRES_PASSWORD: root
+      POSTGRES_USER: ${DB_USERNAME:-lms_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       TZ: Asia/Kolkata
       PGTZ: Asia/Kolkata
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - lms-postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lms_user -d lms_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-lms_user} -d lms_db"]
       interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
 
   rustfs:
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs:latest   # pin to the exact tag that works for you once confirmed
     container_name: lms-rustfs
     environment:
       - RUSTFS_ADDRESS=0.0.0.0:9000
       - RUSTFS_CONSOLE_ADDRESS=0.0.0.0:9001
       - RUSTFS_CONSOLE_ENABLE=true
-      - RUSTFS_ACCESS_KEY=rustfsadmin
-      - RUSTFS_SECRET_KEY=rustfsadmin
+      - RUSTFS_ACCESS_KEY=${AWS_S3_ACCESS_KEY:?Set AWS_S3_ACCESS_KEY in .env}
+      - RUSTFS_SECRET_KEY=${AWS_S3_SECRET_KEY:?Set AWS_S3_SECRET_KEY in .env}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - lms-rustfs-data:/data
     restart: unless-stopped
@@ -40,10 +40,10 @@ services:
     container_name: lms-elasticsearch
     environment:
       - discovery.type=single-node
-      - xpack.security.enabled=false
+      - xpack.security.enabled=false   # acceptable only because the port is bound to localhost
       - ES_JAVA_OPTS=-Xms512m -Xmx512m
     ports:
-      - "9200:9200"
+      - "127.0.0.1:9200:9200"
     volumes:
       - lms-es-data:/usr/share/elasticsearch/data
     restart: unless-stopped
@@ -64,7 +64,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     volumes:
       - lms-kafka-data:/var/lib/kafka/data
     restart: unless-stopped
@@ -73,8 +73,8 @@ services:
     image: axllent/mailpit:latest
     container_name: lms-mailpit
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
     restart: unless-stopped
 
 volumes:

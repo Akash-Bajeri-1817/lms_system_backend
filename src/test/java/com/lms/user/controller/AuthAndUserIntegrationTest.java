@@ -32,7 +32,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "application.bootstrap.admin-email=bootstrap-admin@lms.com",
+        "application.bootstrap.admin-password=BootstrapAdmin123!"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class AuthAndUserIntegrationTest {
@@ -119,12 +122,20 @@ class AuthAndUserIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken2))))
                 .andExpect(status().isUnauthorized());
 
-        // 5. Login with seeded admin (from V2) and registered user
+        // 5. Disabled seeded admin (V14) returns 403; bootstrapped admin logs in with 200
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "email", "admin@lms.com",
                                 "password", "admin123"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "bootstrap-admin@lms.com",
+                                "password", "BootstrapAdmin123!"
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.role").value("ADMIN"));
