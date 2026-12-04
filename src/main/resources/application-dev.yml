@@ -1,9 +1,5 @@
+# Local development only. Secrets (DB_PASSWORD, JWT_SECRET_KEY, AWS_S3_*) must come from .env.
 spring:
-  datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5433/lms_db}
-    username: ${DB_USERNAME:lms_user}
-    password: ${DB_PASSWORD:root}
-
   jpa:
     show-sql: ${JPA_SHOW_SQL:true}
     properties:
@@ -15,14 +11,6 @@ logging:
     com.lms: ${LOG_LEVEL_APP:DEBUG}
     org.springframework.security: ${LOG_LEVEL_SECURITY:INFO}
 
-application:
-  security:
-    jwt:
-      secret-key: ${JWT_SECRET_KEY:cmVwbGFjZVdpdGhBcmVhbDI1NkJpdEJhc2U2NFNlY3JldEtleUZvclByb2Q=}
-
 aws:
   s3:
-    endpoint: ${AWS_S3_ENDPOINT:http://localhost:9000}
-    access-key: ${AWS_S3_ACCESS_KEY:rustfsadmin}
-    secret-key: ${AWS_S3_SECRET_KEY:rustfsadmin}
     auto-create-bucket: ${AWS_S3_AUTO_CREATE_BUCKET:true}
