@@ -1,22 +1,20 @@
 package com.lms.course.entity;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = "module")
 @Entity
 @Table(name = "lessons")
-@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class Lesson {
 
     @Id
@@ -33,24 +31,27 @@ public class Lesson {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(name = "content_url")
+    @Column(name = "content_url", length = 500)
     private String contentUrl;
 
-    @Column(name = "thumbnail_url")
+    @Column(name = "thumbnail_url", length = 500)
     private String thumbnailUrl;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private LessonType type;
 
+    @Builder.Default
     @Column(nullable = false)
-    private Integer duration;       // in seconds
+    private Integer duration = 0;
 
+    @Builder.Default
     @Column(nullable = false)
-    private Integer position;
+    private Integer position = 0;
 
+    @Builder.Default
     @Column(name = "is_free", nullable = false)
-    private boolean free;
+    private boolean free = false;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

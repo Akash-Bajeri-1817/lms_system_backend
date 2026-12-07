@@ -54,7 +54,9 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/courses/published").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/courses/my").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/courses/published", "/api/courses/slug/**", "/api/courses/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/modules/course/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/reviews/courses/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/progress/certificates/verify/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/search/**").permitAll()

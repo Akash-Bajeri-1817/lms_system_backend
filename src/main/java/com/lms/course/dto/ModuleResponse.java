@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -15,4 +17,5 @@ public class ModuleResponse {
     private String title;
     private String description;
     private Integer position;
+    private List<LessonResponse> lessons;
 }

@@ -2,20 +2,22 @@ package com.lms.course.entity;
 
 import com.lms.user.entity.User;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = {"instructor", "modules"})
 @Entity
 @Table(name = "courses")
 public class Course {
@@ -31,7 +33,7 @@ public class Course {
     private String description;
 
     @Column(nullable = false, unique = true)
-    private String slug;          // URL-friendly version of title e.g. "intro-to-java"
+    private String slug;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -40,9 +42,17 @@ public class Course {
     @Column(nullable = false)
     private BigDecimal price;
 
-    @ManyToOne(fetch = FetchType.LAZY)   // many courses can belong to one instructor
+    @Column(name = "thumbnail_url", length = 500)
+    private String thumbnailUrl;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "instructor_id", nullable = false)
-    private User instructor;             // links to your User entity
+    private User instructor;
+
+    @OneToMany(mappedBy = "course", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("position ASC")
+    @Builder.Default
+    private List<Module> modules = new ArrayList<>();
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

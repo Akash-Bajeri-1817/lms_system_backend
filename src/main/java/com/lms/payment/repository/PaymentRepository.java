@@ -16,4 +16,6 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     boolean existsByStudentIdAndCourseIdAndStatus(
             Long studentId, Long courseId, PaymentStatus status);
+
+    boolean existsByCourseId(Long courseId);
 }
