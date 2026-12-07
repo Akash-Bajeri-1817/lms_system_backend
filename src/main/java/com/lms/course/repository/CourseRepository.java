@@ -17,6 +17,10 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
 
     List<Course> findByInstructorId(Long instructorId);
 
+    Page<Course> findByInstructorId(Long instructorId, Pageable pageable);
+
+    Page<Course> findByInstructorIdAndStatus(Long instructorId, CourseStatus status, Pageable pageable);
+
     Optional<Course> findBySlug(String slug);
 
     boolean existsBySlug(String slug);

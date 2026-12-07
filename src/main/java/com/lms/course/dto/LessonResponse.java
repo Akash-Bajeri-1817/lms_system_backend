@@ -16,6 +16,7 @@ public class LessonResponse {
     private String title;
     private String description;
     private String contentUrl;
+    private String thumbnailUrl;
     private LessonType type;
     private Integer duration;
     private Integer position;
