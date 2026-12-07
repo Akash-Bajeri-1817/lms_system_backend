@@ -23,18 +23,6 @@
       "name": "1. Login as Admin or Instructor",
       "event": [
         {
-          "listen": "prerequest",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "const email = pm.collectionVariables.get('adminEmail');",
-              "if (!email || email === 'SET_ADMIN_EMAIL_FROM_DOTENV') {",
-              "    throw new Error('Set collection variables adminEmail and adminPassword to your .env ADMIN_EMAIL / ADMIN_PASSWORD (or an INSTRUCTOR account) before running.');",
-              "}"
-            ]
-          }
-        },
-        {
           "listen": "test",
           "script": {
             "type": "text/javascript",
