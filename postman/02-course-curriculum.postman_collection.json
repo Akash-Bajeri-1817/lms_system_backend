@@ -20,8 +20,20 @@
   ],
   "item": [
     {
-      "name": "1. Login as Bootstrap Admin",
+      "name": "1. Login as Admin or Instructor",
       "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const email = pm.collectionVariables.get('adminEmail');",
+              "if (!email || email === 'SET_ADMIN_EMAIL_FROM_DOTENV') {",
+              "    throw new Error('Set collection variables adminEmail and adminPassword to your .env ADMIN_EMAIL / ADMIN_PASSWORD (or an INSTRUCTOR account) before running.');",
+              "}"
+            ]
+          }
+        },
         {
           "listen": "test",
           "script": {
@@ -132,7 +144,13 @@
       "event": [
         {
           "listen": "test",
-          "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 404', function () { pm.response.to.have.status(404); });"] }
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 404', function () { pm.response.to.have.status(404); });",
+              "pm.test('Course not found message', function () { pm.expect(pm.response.json().message).to.eql('Course not found'); });"
+            ]
+          }
         }
       ],
       "request": {
@@ -389,7 +407,7 @@
       }
     },
     {
-      "name": "17. Update & Delete Lesson 2",
+      "name": "17. Delete Lesson 2",
       "event": [
         {
           "listen": "test",
