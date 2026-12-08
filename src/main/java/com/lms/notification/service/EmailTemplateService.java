@@ -170,7 +170,7 @@ public class EmailTemplateService {
             </ul>
             <p>Login again to get your updated instructor token and
                start creating!</p>
-            """.formatted(firstName));
+            """.formatted(escape(firstName)));
     }
 
     public String instructorRejectedEmail(String firstName,
@@ -188,7 +188,7 @@ public class EmailTemplateService {
             </div>
             <p>You're welcome to apply again after addressing the
                feedback above.</p>
-            """.formatted(firstName, reason));
+            """.formatted(escape(firstName), escape(reason)));
     }
 
     public String passwordResetEmail(String firstName, String resetToken) {
