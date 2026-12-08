@@ -1,5 +1,9 @@
 package com.lms.instructor.service;
 
+import com.lms.common.PageResponse;
+import com.lms.exception.BusinessValidationException;
+import com.lms.exception.ConflictException;
+import com.lms.exception.ResourceNotFoundException;
 import com.lms.instructor.dto.ApplicationRequest;
 import com.lms.instructor.dto.ApplicationResponse;
 import com.lms.instructor.dto.ReviewRequest;
@@ -12,13 +16,21 @@ import com.lms.user.entity.Role;
 import com.lms.user.entity.User;
 import com.lms.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
+/**
+ * Manages instructor application submissions, re-applications after rejection, and admin reviews.
+ */
 @Service
 @RequiredArgsConstructor
 public class InstructorApplicationService {
@@ -28,138 +40,135 @@ public class InstructorApplicationService {
     private final EmailService emailService;
     private final EmailTemplateService templateService;
 
-    // STUDENT submits an application
+    @Transactional
     public ApplicationResponse apply(ApplicationRequest request) {
+        User applicant = getCurrentUser();
 
-        var email = SecurityContextHolder.getContext()
-                .getAuthentication().getName();
-
-        var applicant = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        // prevent applying if already an instructor
-        if (applicant.getRole() == Role.INSTRUCTOR) {
-            throw new RuntimeException("You are already an instructor");
+        if (applicant.getRole() != Role.STUDENT) {
+            throw new ConflictException("Only students can apply to become an instructor");
         }
 
-        // prevent duplicate pending application
-        if (applicationRepository.existsByApplicantIdAndStatus(
-                applicant.getId(), ApplicationStatus.PENDING)) {
-            throw new RuntimeException(
-                    "You already have a pending application under review"
-            );
-        }
+        InstructorApplication existing = applicationRepository.findByApplicantId(applicant.getId())
+                .orElse(null);
 
-        var application = InstructorApplication.builder()
-                .applicant(applicant)
-                .expertise(request.getExpertise())
-                .experience(request.getExperience())
-                .reason(request.getReason())
-                .status(ApplicationStatus.PENDING)
-                .build();
+        InstructorApplication application;
+        if (existing != null) {
+            if (existing.getStatus() == ApplicationStatus.PENDING) {
+                throw new ConflictException("You already have a pending application under review");
+            }
+            if (existing.getStatus() == ApplicationStatus.APPROVED) {
+                throw new ConflictException("Your instructor application has already been approved");
+            }
+            // Allow re-applying after rejection by resetting the single per-user application row.
+            existing.setExpertise(request.getExpertise().trim());
+            existing.setExperience(request.getExperience().trim());
+            existing.setReason(request.getReason().trim());
+            existing.setStatus(ApplicationStatus.PENDING);
+            existing.setRejectionReason(null);
+            existing.setReviewedAt(null);
+            existing.setReviewedBy(null);
+            existing.setAppliedAt(LocalDateTime.now());
+            application = existing;
+        } else {
+            application = InstructorApplication.builder()
+                    .applicant(applicant)
+                    .expertise(request.getExpertise().trim())
+                    .experience(request.getExperience().trim())
+                    .reason(request.getReason().trim())
+                    .status(ApplicationStatus.PENDING)
+                    .build();
+        }
 
         return mapToResponse(applicationRepository.save(application));
     }
 
-    // STUDENT checks their own application status
+    @Transactional(readOnly = true)
     public ApplicationResponse getMyApplication() {
-
-        var email = SecurityContextHolder.getContext()
-                .getAuthentication().getName();
-
-        var applicant = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        var application = applicationRepository
-                .findByApplicantId(applicant.getId())
-                .orElseThrow(() -> new RuntimeException(
-                        "No application found"
-                ));
-
+        User applicant = getCurrentUser();
+        InstructorApplication application = applicationRepository.findByApplicantId(applicant.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("No instructor application found"));
         return mapToResponse(application);
     }
 
-    // ADMIN views all pending applications
-    public List<ApplicationResponse> getPendingApplications() {
-        return applicationRepository
-                .findByStatus(ApplicationStatus.PENDING)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+    @Transactional(readOnly = true)
+    public PageResponse<ApplicationResponse> getPendingApplications(int page, int size) {
+        return getApplications(ApplicationStatus.PENDING, page, size);
     }
 
-    // ADMIN approves or rejects an application
-    @Transactional   // both the application update AND user role change must succeed together
-    public ApplicationResponse reviewApplication(Long applicationId,
-                                                 ReviewRequest request) {
-        // validate — can't reject without a reason
-        if (request.getDecision() == ApplicationStatus.REJECTED &&
-                (request.getRejectionReason() == null ||
-                        request.getRejectionReason().isBlank())) {
-            throw new RuntimeException(
+    @Transactional(readOnly = true)
+    public PageResponse<ApplicationResponse> getApplications(ApplicationStatus status, int page, int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by("appliedAt").descending());
+        Page<InstructorApplication> result = status != null
+                ? applicationRepository.findByStatus(status, pageable)
+                : applicationRepository.findAll(pageable);
+        return PageResponse.from(result.map(this::mapToResponse));
+    }
+
+    @Transactional
+    public ApplicationResponse reviewApplication(Long applicationId, ReviewRequest request) {
+        if (request.getDecision() != ApplicationStatus.APPROVED
+                && request.getDecision() != ApplicationStatus.REJECTED) {
+            throw new BusinessValidationException("Decision must be APPROVED or REJECTED");
+        }
+
+        if (request.getDecision() == ApplicationStatus.REJECTED
+                && (request.getRejectionReason() == null || request.getRejectionReason().isBlank())) {
+            throw new BusinessValidationException(
                     "Rejection reason is required when rejecting an application"
             );
         }
 
-        var adminEmail = SecurityContextHolder.getContext()
-                .getAuthentication().getName();
+        User admin = getCurrentUser();
+        InstructorApplication application = applicationRepository.findById(applicationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Application not found"));
 
-        var admin = userRepository.findByEmail(adminEmail)
-                .orElseThrow(() -> new RuntimeException("Admin not found"));
-
-        var application = applicationRepository.findById(applicationId)
-                .orElseThrow(() -> new RuntimeException("Application not found"));
-
-        // can only review pending applications
         if (application.getStatus() != ApplicationStatus.PENDING) {
-            throw new RuntimeException(
-                    "Application has already been reviewed"
-            );
+            throw new ConflictException("Application has already been reviewed");
         }
 
-        // update application
         application.setStatus(request.getDecision());
-        application.setRejectionReason(request.getRejectionReason());
+        application.setRejectionReason(request.getDecision() == ApplicationStatus.REJECTED
+                ? request.getRejectionReason().trim()
+                : null);
         application.setReviewedAt(LocalDateTime.now());
         application.setReviewedBy(admin);
 
-        // if approved — upgrade the user's role to INSTRUCTOR
+        User applicant = application.getApplicant();
         if (request.getDecision() == ApplicationStatus.APPROVED) {
-            User applicant = application.getApplicant();
             applicant.setRole(Role.INSTRUCTOR);
-            userRepository.save(applicant);   // save role change
+            userRepository.save(applicant);
         }
 
+        InstructorApplication saved = applicationRepository.save(application);
+
         if (request.getDecision() == ApplicationStatus.APPROVED) {
-            emailService.sendEmail(
-                    application.getApplicant().getEmail(),
-                    "Your Instructor Application is Approved! 🎉",
-                    templateService.instructorApprovedEmail(
-                            application.getApplicant().getFirstName()
-                    )
+            schedulePostCommitEmail(
+                    applicant.getEmail(),
+                    "Your Instructor Application is Approved!",
+                    templateService.instructorApprovedEmail(applicant.getFirstName())
             );
         } else {
-            emailService.sendEmail(
-                    application.getApplicant().getEmail(),
+            schedulePostCommitEmail(
+                    applicant.getEmail(),
                     "Instructor Application Update",
-                    templateService.instructorRejectedEmail(
-                            application.getApplicant().getFirstName(),
-                            request.getRejectionReason()
-                    )
+                    templateService.instructorRejectedEmail(applicant.getFirstName(), saved.getRejectionReason())
             );
         }
 
+        return mapToResponse(saved);
+    }
 
-        return mapToResponse(applicationRepository.save(application));
+    private User getCurrentUser() {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        return userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
     private ApplicationResponse mapToResponse(InstructorApplication a) {
         return ApplicationResponse.builder()
                 .id(a.getId())
-                .applicantName(
-                        a.getApplicant().getFirstName() + " " +
-                                a.getApplicant().getLastName()
-                )
+                .applicantId(a.getApplicant().getId())
+                .applicantName(a.getApplicant().getFirstName() + " " + a.getApplicant().getLastName())
                 .applicantEmail(a.getApplicant().getEmail())
                 .expertise(a.getExpertise())
                 .experience(a.getExperience())
@@ -168,12 +177,25 @@ public class InstructorApplicationService {
                 .rejectionReason(a.getRejectionReason())
                 .appliedAt(a.getAppliedAt())
                 .reviewedAt(a.getReviewedAt())
+                .reviewedById(a.getReviewedBy() != null ? a.getReviewedBy().getId() : null)
                 .reviewedByName(
                         a.getReviewedBy() != null
-                                ? a.getReviewedBy().getFirstName() + " " +
-                                a.getReviewedBy().getLastName()
+                                ? a.getReviewedBy().getFirstName() + " " + a.getReviewedBy().getLastName()
                                 : null
                 )
                 .build();
+    }
+
+    private void schedulePostCommitEmail(String to, String subject, String htmlBody) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    emailService.sendEmail(to, subject, htmlBody);
+                }
+            });
+        } else {
+            emailService.sendEmail(to, subject, htmlBody);
+        }
     }
 }

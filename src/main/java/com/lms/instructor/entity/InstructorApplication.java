@@ -2,18 +2,18 @@ package com.lms.instructor.entity;
 
 import com.lms.user.entity.User;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = {"applicant", "reviewedBy"})
 @Entity
 @Table(name = "instructor_applications")
 public class InstructorApplication {
@@ -24,26 +24,26 @@ public class InstructorApplication {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
-    private User applicant;               // the student applying
+    private User applicant;
 
     @Column(nullable = false)
-    private String expertise;             // e.g. "Java, Spring Boot"
+    private String expertise;
 
     @Column(nullable = false, columnDefinition = "TEXT")
-    private String experience;            // their background
+    private String experience;
 
     @Column(nullable = false, columnDefinition = "TEXT")
-    private String reason;                // why they want to teach
+    private String reason;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ApplicationStatus status;
 
     @Column(name = "rejection_reason", columnDefinition = "TEXT")
-    private String rejectionReason;       // filled if rejected
+    private String rejectionReason;
 
     @CreationTimestamp
-    @Column(name = "applied_at", updatable = false)
+    @Column(name = "applied_at")
     private LocalDateTime appliedAt;
 
     @Column(name = "reviewed_at")
@@ -51,5 +51,5 @@ public class InstructorApplication {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewed_by")
-    private User reviewedBy;              // which admin approved/rejected
+    private User reviewedBy;
 }

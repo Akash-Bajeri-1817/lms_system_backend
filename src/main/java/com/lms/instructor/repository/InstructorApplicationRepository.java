@@ -2,6 +2,9 @@ package com.lms.instructor.repository;
 
 import com.lms.instructor.entity.ApplicationStatus;
 import com.lms.instructor.entity.InstructorApplication;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -12,12 +15,17 @@ import java.util.Optional;
 public interface InstructorApplicationRepository
         extends JpaRepository<InstructorApplication, Long> {
 
-    // check if user already has an application
     boolean existsByApplicantIdAndStatus(Long userId, ApplicationStatus status);
 
-    // get all pending applications for admin review
     List<InstructorApplication> findByStatus(ApplicationStatus status);
 
-    // get a specific user's application
+    @EntityGraph(attributePaths = {"applicant", "reviewedBy"})
+    Page<InstructorApplication> findByStatus(ApplicationStatus status, Pageable pageable);
+
+    @Override
+    @EntityGraph(attributePaths = {"applicant", "reviewedBy"})
+    Page<InstructorApplication> findAll(Pageable pageable);
+
+    @EntityGraph(attributePaths = {"applicant", "reviewedBy"})
     Optional<InstructorApplication> findByApplicantId(Long userId);
 }

@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class ApplicationResponse {
     private Long id;
+    private Long applicantId;
     private String applicantName;
     private String applicantEmail;
     private String expertise;
@@ -23,5 +24,6 @@ public class ApplicationResponse {
     private String rejectionReason;
     private LocalDateTime appliedAt;
     private LocalDateTime reviewedAt;
+    private Long reviewedById;
     private String reviewedByName;
 }

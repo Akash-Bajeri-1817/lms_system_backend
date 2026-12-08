@@ -2,13 +2,15 @@ package com.lms.instructor.dto;
 
 import com.lms.instructor.entity.ApplicationStatus;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
 public class ReviewRequest {
 
     @NotNull(message = "Decision is required")
-    private ApplicationStatus decision;   // APPROVED or REJECTED
+    private ApplicationStatus decision;
 
-    private String rejectionReason;       // required only if REJECTED
+    @Size(max = 2000, message = "Rejection reason must not exceed 2000 characters")
+    private String rejectionReason;
 }
