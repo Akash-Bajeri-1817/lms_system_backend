@@ -1,7 +1,11 @@
 package com.lms.payment.controller;
 
 import com.lms.common.ApiResponse;
-import com.lms.payment.dto.*;
+import com.lms.common.PageResponse;
+import com.lms.payment.dto.CreateOrderRequest;
+import com.lms.payment.dto.CreateOrderResponse;
+import com.lms.payment.dto.PaymentResponse;
+import com.lms.payment.dto.VerifyPaymentRequest;
 import com.lms.payment.service.PaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -11,30 +15,25 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/payments")
 @RequiredArgsConstructor
-@Tag(name = "Payments", description = "Razorpay payment integration")
+@Tag(name = "Payments", description = "Razorpay payment order creation, verification, and history")
 public class PaymentController {
 
     private final PaymentService paymentService;
 
-    @Operation(summary = "Create Razorpay order for a course")
+    @Operation(summary = "Create or reuse a Razorpay order for a paid course")
     @PostMapping("/create-order")
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<ApiResponse<CreateOrderResponse>> createOrder(
             @RequestBody @Valid CreateOrderRequest request) {
         return ResponseEntity.ok(
-                ApiResponse.success(
-                        paymentService.createOrder(request),
-                        "Order created successfully"
-                )
+                ApiResponse.success(paymentService.createOrder(request), "Order created successfully")
         );
     }
 
-    @Operation(summary = "Verify payment and unlock enrollment")
+    @Operation(summary = "Verify Razorpay payment signature and unlock enrollment")
     @PostMapping("/verify")
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<ApiResponse<PaymentResponse>> verifyPayment(
@@ -47,12 +46,26 @@ public class PaymentController {
         );
     }
 
-    @Operation(summary = "Get my payment history")
+    @Operation(summary = "Get current student's paginated payment history")
     @GetMapping("/my")
     @PreAuthorize("hasRole('STUDENT')")
-    public ResponseEntity<ApiResponse<List<PaymentResponse>>> getMyPayments() {
+    public ResponseEntity<ApiResponse<PageResponse<PaymentResponse>>> getMyPayments(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
         return ResponseEntity.ok(
-                ApiResponse.success(paymentService.getMyPayments())
+                ApiResponse.success(paymentService.getMyPayments(page, size), "Payments retrieved")
+        );
+    }
+
+    @Operation(summary = "Get paginated payments for a course (owner instructor or admin)")
+    @GetMapping("/course/{courseId}")
+    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    public ResponseEntity<ApiResponse<PageResponse<PaymentResponse>>> getCoursePayments(
+            @PathVariable Long courseId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.ok(
+                ApiResponse.success(paymentService.getCoursePayments(courseId, page, size), "Course payments retrieved")
         );
     }
 }

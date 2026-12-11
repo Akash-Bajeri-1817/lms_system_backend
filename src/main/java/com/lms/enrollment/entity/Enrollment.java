@@ -3,18 +3,18 @@ package com.lms.enrollment.entity;
 import com.lms.course.entity.Course;
 import com.lms.user.entity.User;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = {"student", "course"})
 @Entity
 @Table(
         name = "enrollments",
@@ -41,7 +41,7 @@ public class Enrollment {
     private EnrollmentStatus status;
 
     @CreationTimestamp
-    @Column(name = "enrolled_at", updatable = false)
+    @Column(name = "enrolled_at")
     private LocalDateTime enrolledAt;
 
     @Column(name = "completed_at")

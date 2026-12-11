@@ -66,7 +66,7 @@ public class EmailTemplateService {
                 </p>
             </div>
             <p>Start learning today and earn your certificate!</p>
-            """.formatted(firstName, courseTitle, instructorName));
+            """.formatted(escape(firstName), escape(courseTitle), escape(instructorName)));
     }
 
     public String paymentSuccessEmail(String firstName, String courseTitle,
@@ -95,7 +95,7 @@ public class EmailTemplateService {
                 </table>
             </div>
             <p>You are now enrolled and can start learning immediately!</p>
-            """.formatted(firstName, courseTitle, amount, orderId));
+            """.formatted(escape(firstName), escape(courseTitle), escape(amount), escape(orderId)));
     }
 
     public String certificateEmail(String firstName, String courseTitle,
