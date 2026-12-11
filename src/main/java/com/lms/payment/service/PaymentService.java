@@ -1,33 +1,44 @@
 package com.lms.payment.service;
 
-import com.lms.enrollment.entity.Enrollment;
+import com.lms.common.PageResponse;
+import com.lms.course.entity.Course;
+import com.lms.course.entity.CourseStatus;
+import com.lms.course.repository.CourseRepository;
+import com.lms.course.service.CourseAccessHelper;
 import com.lms.enrollment.entity.EnrollmentStatus;
 import com.lms.enrollment.repository.EnrollmentRepository;
+import com.lms.enrollment.service.EnrollmentService;
+import com.lms.exception.BusinessValidationException;
+import com.lms.exception.ConflictException;
+import com.lms.exception.ForbiddenOperationException;
+import com.lms.exception.ResourceNotFoundException;
 import com.lms.notification.service.EmailService;
 import com.lms.notification.service.EmailTemplateService;
-import com.lms.payment.dto.*;
+import com.lms.payment.dto.CreateOrderRequest;
+import com.lms.payment.dto.CreateOrderResponse;
+import com.lms.payment.dto.PaymentResponse;
+import com.lms.payment.dto.VerifyPaymentRequest;
 import com.lms.payment.entity.Payment;
 import com.lms.payment.entity.PaymentStatus;
 import com.lms.payment.repository.PaymentRepository;
-import com.lms.course.repository.CourseRepository;
-import com.lms.user.repository.UserRepository;
-import com.razorpay.Order;
-import com.razorpay.RazorpayClient;
-import com.razorpay.RazorpayException;
+import com.lms.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.math.BigDecimal;
-import java.util.HexFormat;
-import java.util.List;
+import java.util.Optional;
 
+/**
+ * Handles Razorpay order creation (reusing open pending orders), signature verification, and enrollment unlocking.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -35,202 +46,187 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final CourseRepository courseRepository;
-    private final UserRepository userRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final EnrollmentService enrollmentService;
+    private final CourseAccessHelper courseAccessHelper;
+    private final RazorpayGateway razorpayGateway;
     private final EmailService emailService;
     private final EmailTemplateService templateService;
 
+    @Value("${razorpay.currency:INR}")
+    private String currency = "INR";
 
-    @Value("${razorpay.key-id}")
-    private String keyId;
-
-    @Value("${razorpay.key-secret}")
-    private String keySecret;
-
-    @Value("${razorpay.currency}")
-    private String currency;
-
-    // STEP 1 — student initiates payment, we create a Razorpay order
     @Transactional
     public CreateOrderResponse createOrder(CreateOrderRequest request) {
+        User student = courseAccessHelper.getCurrentUser();
+        Course course = courseRepository.findById(request.getCourseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
 
-        var email = SecurityContextHolder.getContext()
-                .getAuthentication().getName();
-
-        var student = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        var course = courseRepository.findById(request.getCourseId())
-                .orElseThrow(() -> new RuntimeException("Course not found"));
-
-        // prevent paying for a course already enrolled in
-        if (enrollmentRepository.existsByStudentIdAndCourseId(
-                student.getId(), course.getId())) {
-            throw new RuntimeException(
-                    "You are already enrolled in this course"
-            );
+        if (course.getStatus() != CourseStatus.PUBLISHED) {
+            throw new BusinessValidationException("Course is not available for purchase");
         }
 
-        // prevent duplicate pending payment
-        if (paymentRepository.existsByStudentIdAndCourseIdAndStatus(
-                student.getId(), course.getId(), PaymentStatus.PENDING)) {
-            throw new RuntimeException(
-                    "You already have a pending payment for this course"
-            );
+        if (course.getPrice().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessValidationException("This is a free course. Please enroll directly.");
         }
 
-        try {
-            // create order in Razorpay
-            RazorpayClient client = new RazorpayClient(keyId, keySecret);
-
-            JSONObject orderRequest = new JSONObject();
-            // Razorpay amount is in paise (1 INR = 100 paise)
-            orderRequest.put("amount",
-                    course.getPrice()
-                            .multiply(BigDecimal.valueOf(100))
-                            .intValue()
-            );
-            orderRequest.put("currency", currency);
-            orderRequest.put("receipt", "lms_" + student.getId()
-                    + "_" + course.getId());
-
-            Order razorpayOrder = client.orders.create(orderRequest);
-            String razorpayOrderId = razorpayOrder.get("id");
-
-            // save pending payment in our database
-            Payment payment = Payment.builder()
-                    .student(student)
-                    .course(course)
-                    .razorpayOrderId(razorpayOrderId)
-                    .amount(course.getPrice())
-                    .currency(currency)
-                    .status(PaymentStatus.PENDING)
-                    .build();
-
-            paymentRepository.save(payment);
-
-            log.info("Payment order created: {} for student: {} course: {}",
-                    razorpayOrderId, email, course.getTitle());
-
-            // return order details — frontend needs these to open popup
-            return CreateOrderResponse.builder()
-                    .razorpayOrderId(razorpayOrderId)
-                    .keyId(keyId)
-                    .amount(course.getPrice())
-                    .currency(currency)
-                    .courseTitle(course.getTitle())
-                    .studentEmail(email)
-                    .build();
-
-        } catch (RazorpayException e) {
-            log.error("Razorpay order creation failed: {}", e.getMessage());
-            throw new RuntimeException("Payment initiation failed: "
-                    + e.getMessage());
+        boolean alreadyActive = enrollmentRepository
+                .findByStudentIdAndCourseId(student.getId(), course.getId())
+                .map(e -> e.getStatus() != EnrollmentStatus.DROPPED)
+                .orElse(false);
+        if (alreadyActive) {
+            throw new ConflictException("You are already enrolled in this course");
         }
+
+        Optional<Payment> pendingOpt = paymentRepository
+                .findFirstByStudentIdAndCourseIdAndStatusOrderByCreatedAtDesc(
+                        student.getId(), course.getId(), PaymentStatus.PENDING);
+
+        if (pendingOpt.isPresent()) {
+            Payment pending = pendingOpt.get();
+            if (pending.getAmount().compareTo(course.getPrice()) == 0
+                    && pending.getCurrency().equalsIgnoreCase(currency)) {
+                log.info("Reusing existing pending order {} for student {} course {}",
+                        pending.getRazorpayOrderId(), student.getEmail(), course.getId());
+                return buildOrderResponse(pending.getRazorpayOrderId(), course, student);
+            }
+            pending.setStatus(PaymentStatus.FAILED);
+            paymentRepository.save(pending);
+        }
+
+        String receipt = "lms_" + student.getId() + "_" + course.getId() + "_" + System.currentTimeMillis();
+        String razorpayOrderId = razorpayGateway.createOrder(course.getPrice(), currency, receipt);
+
+        Payment payment = Payment.builder()
+                .student(student)
+                .course(course)
+                .razorpayOrderId(razorpayOrderId)
+                .amount(course.getPrice())
+                .currency(currency)
+                .status(PaymentStatus.PENDING)
+                .build();
+
+        paymentRepository.save(payment);
+        log.info("Payment order created: {} for student: {} course: {}",
+                razorpayOrderId, student.getEmail(), course.getTitle());
+
+        return buildOrderResponse(razorpayOrderId, course, student);
     }
 
-    // STEP 2 — frontend sends back payment details, we verify and enroll
-    @Transactional
+    @Transactional(noRollbackFor = BusinessValidationException.class)
     public PaymentResponse verifyAndEnroll(VerifyPaymentRequest request) {
+        User currentStudent = courseAccessHelper.getCurrentUser();
+        String orderId = request.getRazorpayOrderId().trim();
+        String paymentId = request.getRazorpayPaymentId().trim();
+        String signature = request.getRazorpaySignature().trim();
 
-        // find our payment record
-        Payment payment = paymentRepository
-                .findByRazorpayOrderId(request.getRazorpayOrderId())
-                .orElseThrow(() ->
-                        new RuntimeException("Payment record not found")
-                );
+        Payment payment = paymentRepository.findByRazorpayOrderId(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment record not found"));
 
-        // ── SIGNATURE VERIFICATION ──────────────────────────────────
-        // this proves the payment data wasn't tampered with
-        // Razorpay signs: orderId + "|" + paymentId with your secret key
-        try {
-            String payload = request.getRazorpayOrderId()
-                    + "|" + request.getRazorpayPaymentId();
-
-            Mac mac = Mac.getInstance("HmacSHA256");
-            SecretKeySpec secretKey = new SecretKeySpec(
-                    keySecret.getBytes(), "HmacSHA256"
-            );
-            mac.init(secretKey);
-            byte[] hash = mac.doFinal(payload.getBytes());
-            String generatedSignature = HexFormat.of()
-                    .formatHex(hash);
-
-            // compare our generated signature with Razorpay's signature
-            if (!generatedSignature.equals(request.getRazorpaySignature())) {
-                payment.setStatus(PaymentStatus.FAILED);
-                paymentRepository.save(payment);
-                throw new RuntimeException(
-                        "Payment verification failed — invalid signature"
-                );
-            }
-
-        } catch (Exception e) {
-            throw new RuntimeException(
-                    "Signature verification error: " + e.getMessage()
-            );
+        if (!payment.getStudent().getId().equals(currentStudent.getId())) {
+            throw new ForbiddenOperationException("You do not have permission to verify this payment");
         }
-        // ── END VERIFICATION ─────────────────────────────────────────
 
-        // update payment record
-        payment.setRazorpayPaymentId(request.getRazorpayPaymentId());
-        payment.setRazorpaySignature(request.getRazorpaySignature());
+        if (payment.getStatus() == PaymentStatus.SUCCESS) {
+            enrollmentService.activatePaidEnrollment(currentStudent, payment.getCourse());
+            return mapToResponse(payment);
+        }
+
+        if (payment.getStatus() != PaymentStatus.PENDING) {
+            throw new ConflictException("Payment is already finalized with status: " + payment.getStatus());
+        }
+
+        boolean signatureValid = razorpayGateway.verifyPaymentSignature(orderId, paymentId, signature);
+        if (!signatureValid) {
+            payment.setStatus(PaymentStatus.FAILED);
+            paymentRepository.save(payment);
+            throw new BusinessValidationException("Payment verification failed — invalid signature");
+        }
+
+        payment.setRazorpayPaymentId(paymentId);
+        payment.setRazorpaySignature(signature);
         payment.setStatus(PaymentStatus.SUCCESS);
-        paymentRepository.save(payment);
+        Payment saved = paymentRepository.save(payment);
 
-        // automatically enroll the student
-        Enrollment enrollment = Enrollment.builder()
-                .student(payment.getStudent())
-                .course(payment.getCourse())
-                .status(EnrollmentStatus.ACTIVE)
-                .build();
-        enrollmentRepository.save(enrollment);
+        enrollmentService.activatePaidEnrollment(currentStudent, payment.getCourse());
 
-        log.info("Payment verified and enrollment created for student: {} "
-                        + "course: {}",
-                payment.getStudent().getEmail(),
-                payment.getCourse().getTitle());
+        log.info("Payment verified and enrollment unlocked for student: {} course: {}",
+                currentStudent.getEmail(), payment.getCourse().getTitle());
 
-        emailService.sendEmail(
-                payment.getStudent().getEmail(),
+        schedulePostCommit(() -> emailService.sendEmail(
+                currentStudent.getEmail(),
                 "Payment Successful — " + payment.getCourse().getTitle(),
                 templateService.paymentSuccessEmail(
-                        payment.getStudent().getFirstName(),
+                        currentStudent.getFirstName(),
                         payment.getCourse().getTitle(),
                         payment.getAmount().toString(),
                         payment.getRazorpayOrderId()
                 )
-        );
+        ));
 
-
-        return mapToResponse(payment);
+        return mapToResponse(saved);
     }
 
-    // student views their payment history
-    public List<PaymentResponse> getMyPayments() {
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentResponse> getMyPayments(int page, int size) {
+        User student = courseAccessHelper.getCurrentUser();
+        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        return PageResponse.from(
+                paymentRepository.findByStudentId(student.getId(), pageable).map(this::mapToResponse)
+        );
+    }
 
-        var email = SecurityContextHolder.getContext()
-                .getAuthentication().getName();
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentResponse> getCoursePayments(Long courseId, int page, int size) {
+        User currentUser = courseAccessHelper.getCurrentUser();
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+        courseAccessHelper.assertCanManageCourse(course, currentUser);
 
-        var student = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        return PageResponse.from(
+                paymentRepository.findByCourseId(courseId, pageable).map(this::mapToResponse)
+        );
+    }
 
-        return paymentRepository.findByStudentId(student.getId())
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+    private CreateOrderResponse buildOrderResponse(String razorpayOrderId, Course course, User student) {
+        return CreateOrderResponse.builder()
+                .razorpayOrderId(razorpayOrderId)
+                .keyId(razorpayGateway.getKeyId())
+                .amount(course.getPrice())
+                .currency(currency)
+                .courseId(course.getId())
+                .courseTitle(course.getTitle())
+                .studentEmail(student.getEmail())
+                .build();
     }
 
     private PaymentResponse mapToResponse(Payment p) {
         return PaymentResponse.builder()
                 .id(p.getId())
+                .courseId(p.getCourse().getId())
                 .courseTitle(p.getCourse().getTitle())
+                .studentEmail(p.getStudent().getEmail())
                 .amount(p.getAmount())
                 .currency(p.getCurrency())
                 .status(p.getStatus())
                 .razorpayOrderId(p.getRazorpayOrderId())
                 .razorpayPaymentId(p.getRazorpayPaymentId())
                 .createdAt(p.getCreatedAt())
+                .updatedAt(p.getUpdatedAt())
                 .build();
+    }
+
+    private void schedulePostCommit(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
+        }
     }
 }

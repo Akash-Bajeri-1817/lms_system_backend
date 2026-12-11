@@ -3,20 +3,20 @@ package com.lms.payment.entity;
 import com.lms.course.entity.Course;
 import com.lms.user.entity.User;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = {"student", "course"})
 @Entity
 @Table(name = "payments")
 public class Payment {
@@ -37,10 +37,10 @@ public class Payment {
     private String razorpayOrderId;
 
     @Column(name = "razorpay_payment_id")
-    private String razorpayPaymentId;    // filled after payment
+    private String razorpayPaymentId;
 
     @Column(name = "razorpay_signature")
-    private String razorpaySignature;    // filled after verification
+    private String razorpaySignature;
 
     @Column(nullable = false)
     private BigDecimal amount;

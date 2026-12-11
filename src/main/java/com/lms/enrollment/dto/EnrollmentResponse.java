@@ -14,8 +14,13 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class EnrollmentResponse {
     private Long id;
+    private Long courseId;
     private String courseTitle;
     private String courseSlug;
+    private String courseThumbnailUrl;
+    private Long studentId;
+    private String studentName;
+    private String studentEmail;
     private String instructorName;
     private EnrollmentStatus status;
     private LocalDateTime enrolledAt;

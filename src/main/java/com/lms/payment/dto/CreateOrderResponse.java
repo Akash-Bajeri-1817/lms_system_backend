@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
 import java.math.BigDecimal;
 
 @Data
@@ -11,10 +12,11 @@ import java.math.BigDecimal;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateOrderResponse {
-    private String razorpayOrderId;    // frontend needs this to open payment popup
-    private String keyId;              // frontend needs this too
+    private String razorpayOrderId;
+    private String keyId;
     private BigDecimal amount;
     private String currency;
+    private Long courseId;
     private String courseTitle;
     private String studentEmail;
 }

@@ -1,0 +1,427 @@
+{
+  "info": {
+    "name": "LMS Backend - Module 4 (Enrollment & Payments)",
+    "_postman_id": "lms-module-4-enrollment-payments",
+    "description": "End-to-end verification for free enrollments (enroll, check, drop, reactivate, roster) and Razorpay Test Mode paid enrollments (create/reuse order, invalid signature FAILED commit, valid HMAC verification, idempotency, payment history). Set Request 1 body credentials and Collection Variable razorpayKeySecret (from your .env RAZORPAY_KEY_SECRET) before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "adminEmail", "value": "admin@lms.local", "type": "string" },
+    { "key": "adminPassword", "value": "PASTE_ADMIN_PASSWORD_FROM_DOTENV", "type": "string" },
+    { "key": "razorpayKeySecret", "value": "PASTE_RAZORPAY_KEY_SECRET_FROM_DOTENV", "type": "string" },
+    { "key": "adminToken", "value": "", "type": "string" },
+    { "key": "studentToken", "value": "", "type": "string" },
+    { "key": "freeCourseId", "value": "", "type": "string" },
+    { "key": "paidCourseId", "value": "", "type": "string" },
+    { "key": "razorpayOrderId", "value": "", "type": "string" },
+    { "key": "razorpayPaymentId", "value": "", "type": "string" },
+    { "key": "razorpaySignature", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Login as Admin",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.collectionVariables.set('adminToken', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+      }
+    },
+    {
+      "name": "2. Register Student",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('studentEmail', 'ep_student_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('studentToken', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Enrolled\",\n  \"lastName\": \"Learner\",\n  \"email\": \"{{studentEmail}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "3. Create Free Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('freeCourseId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Free Java Basics\",\n  \"description\": \"Free introductory course\",\n  \"price\": 0\n}" },
+        "url": { "raw": "{{baseUrl}}/api/courses", "host": ["{{baseUrl}}"], "path": ["api", "courses"] }
+      }
+    },
+    {
+      "name": "4. Publish Free Course",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/courses/{{freeCourseId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "courses", "{{freeCourseId}}", "publish"] }
+      }
+    },
+    {
+      "name": "5. Enroll in Free Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.expect(pm.response.json().data.status).to.eql('ACTIVE');"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{freeCourseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{freeCourseId}}"] }
+      }
+    },
+    {
+      "name": "6. Duplicate Free Enroll Returns 409",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 409', function () { pm.response.to.have.status(409); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{freeCourseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{freeCourseId}}"] }
+      }
+    },
+    {
+      "name": "7. Check Enrollment Status",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.expect(pm.response.json().data.enrolled).to.eql(true);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/check/{{freeCourseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "check", "{{freeCourseId}}"] }
+      }
+    },
+    {
+      "name": "8. Get Course Enrollments (Owner/Admin)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/course/{{freeCourseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "course", "{{freeCourseId}}"] }
+      }
+    },
+    {
+      "name": "9. Drop Free Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.expect(pm.response.json().data.status).to.eql('DROPPED');"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/drop/{{freeCourseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "drop", "{{freeCourseId}}"] }
+      }
+    },
+    {
+      "name": "10. Re-Enroll Reactivates Dropped Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.expect(pm.response.json().data.status).to.eql('ACTIVE');"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{freeCourseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{freeCourseId}}"] }
+      }
+    },
+    {
+      "name": "11. Create Paid Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('paidCourseId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Paid Spring Boot Pro\",\n  \"description\": \"Paid course for Razorpay verification\",\n  \"price\": 499.00\n}" },
+        "url": { "raw": "{{baseUrl}}/api/courses", "host": ["{{baseUrl}}"], "path": ["api", "courses"] }
+      }
+    },
+    {
+      "name": "12. Publish Paid Course",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/courses/{{paidCourseId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "courses", "{{paidCourseId}}", "publish"] }
+      }
+    },
+    {
+      "name": "13. Free Enroll on Paid Course Returns 400",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 400', function () { pm.response.to.have.status(400); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{paidCourseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{paidCourseId}}"] }
+      }
+    },
+    {
+      "name": "14. Create Razorpay Order",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "const orderId = pm.response.json().data.razorpayOrderId;",
+              "pm.expect(orderId).to.be.a('string').and.not.empty;",
+              "pm.collectionVariables.set('razorpayOrderId', orderId);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"courseId\": {{paidCourseId}}\n}" },
+        "url": { "raw": "{{baseUrl}}/api/payments/create-order", "host": ["{{baseUrl}}"], "path": ["api", "payments", "create-order"] }
+      }
+    },
+    {
+      "name": "15. Create Order Again Reuses Pending Order",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.expect(pm.response.json().data.razorpayOrderId).to.eql(pm.collectionVariables.get('razorpayOrderId'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"courseId\": {{paidCourseId}}\n}" },
+        "url": { "raw": "{{baseUrl}}/api/payments/create-order", "host": ["{{baseUrl}}"], "path": ["api", "payments", "create-order"] }
+      }
+    },
+    {
+      "name": "16. Verify With Invalid Signature Returns 400",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 400', function () { pm.response.to.have.status(400); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"razorpayOrderId\": \"{{razorpayOrderId}}\",\n  \"razorpayPaymentId\": \"pay_invalid_test\",\n  \"razorpaySignature\": \"invalid_signature\"\n}"
+        },
+        "url": { "raw": "{{baseUrl}}/api/payments/verify", "host": ["{{baseUrl}}"], "path": ["api", "payments", "verify"] }
+      }
+    },
+    {
+      "name": "17. Create Fresh Order After Failed Attempt",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "const newOrderId = pm.response.json().data.razorpayOrderId;",
+              "pm.expect(newOrderId).to.not.eql(pm.collectionVariables.get('razorpayOrderId'));",
+              "pm.collectionVariables.set('razorpayOrderId', newOrderId);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"courseId\": {{paidCourseId}}\n}" },
+        "url": { "raw": "{{baseUrl}}/api/payments/create-order", "host": ["{{baseUrl}}"], "path": ["api", "payments", "create-order"] }
+      }
+    },
+    {
+      "name": "18. Verify Payment With Valid Razorpay HMAC Signature",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const secret = pm.collectionVariables.get('razorpayKeySecret');",
+              "const orderId = pm.collectionVariables.get('razorpayOrderId');",
+              "const paymentId = 'pay_test_' + Date.now();",
+              "pm.collectionVariables.set('razorpayPaymentId', paymentId);",
+              "const sig = CryptoJS.HmacSHA256(orderId + '|' + paymentId, secret).toString(CryptoJS.enc.Hex);",
+              "pm.collectionVariables.set('razorpaySignature', sig);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.expect(pm.response.json().data.status).to.eql('SUCCESS');"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"razorpayOrderId\": \"{{razorpayOrderId}}\",\n  \"razorpayPaymentId\": \"{{razorpayPaymentId}}\",\n  \"razorpaySignature\": \"{{razorpaySignature}}\"\n}"
+        },
+        "url": { "raw": "{{baseUrl}}/api/payments/verify", "host": ["{{baseUrl}}"], "path": ["api", "payments", "verify"] }
+      }
+    },
+    {
+      "name": "19. Check Paid Course Enrollment Unlocked",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.expect(pm.response.json().data.enrolled).to.eql(true);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/check/{{paidCourseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "check", "{{paidCourseId}}"] }
+      }
+    },
+    {
+      "name": "20. Get My Payment History & Course Payments",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.expect(pm.response.json().data.totalElements).to.be.above(0);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/payments/my", "host": ["{{baseUrl}}"], "path": ["api", "payments", "my"] }
+      }
+    }
+  ]
+}

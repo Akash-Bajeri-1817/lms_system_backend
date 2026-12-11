@@ -2,6 +2,9 @@ package com.lms.enrollment.repository;
 
 import com.lms.enrollment.entity.Enrollment;
 import com.lms.enrollment.entity.EnrollmentStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -11,19 +14,25 @@ import java.util.Optional;
 @Repository
 public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
 
-    // get all enrollments for a student
+    @EntityGraph(attributePaths = {"course", "course.instructor", "student"})
     List<Enrollment> findByStudentId(Long studentId);
 
-    // get all enrollments for a course (instructor wants to see their students)
+    @EntityGraph(attributePaths = {"course", "course.instructor", "student"})
+    Page<Enrollment> findByStudentId(Long studentId, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"course", "course.instructor", "student"})
     List<Enrollment> findByCourseId(Long courseId);
 
-    // check if student already enrolled in this course
+    @EntityGraph(attributePaths = {"course", "course.instructor", "student"})
+    Page<Enrollment> findByCourseId(Long courseId, Pageable pageable);
+
     boolean existsByStudentIdAndCourseId(Long studentId, Long courseId);
 
-    // find a specific enrollment
+    boolean existsByStudentIdAndCourseIdAndStatusNot(Long studentId, Long courseId, EnrollmentStatus status);
+
+    @EntityGraph(attributePaths = {"course", "course.instructor", "student"})
     Optional<Enrollment> findByStudentIdAndCourseId(Long studentId, Long courseId);
 
-    // count total students in a course
     long countByCourseIdAndStatus(Long courseId, EnrollmentStatus status);
 
     boolean existsByCourseId(Long courseId);
