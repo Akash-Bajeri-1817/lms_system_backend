@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class VideoUploadedEvent {
     private Long lessonId;
-    private String rawVideoKey;     // S3 key of uploaded raw video
+    private String rawVideoKey;
     private String originalFileName;
+    private String failureReason;
 }

@@ -94,6 +94,7 @@ public class CourseAccessHelper {
                 .contentUrl(includeContentUrl ? lesson.getContentUrl() : null)
                 .thumbnailUrl(lesson.getThumbnailUrl())
                 .type(lesson.getType())
+                .mediaStatus(lesson.getMediaStatus())
                 .duration(lesson.getDuration())
                 .position(lesson.getPosition())
                 .free(lesson.isFree())
