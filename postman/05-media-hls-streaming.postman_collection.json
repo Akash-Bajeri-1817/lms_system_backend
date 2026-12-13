@@ -1,0 +1,577 @@
+{
+  "info": {
+    "name": "LMS Backend - Module 5 (Media & HLS Streaming)",
+    "_postman_id": "lms-module-5-media-hls-streaming",
+    "description": "End-to-end verification for S3 uploads (thumbnail, attachment, raw video), ownership & enrollment access guards, Kafka + FFmpeg HLS transcoding, streaming tokens, watermarked /watch, rewritten HLS playlists (.m3u8 + presigned .ts), and DROP revocation. Before running: set Collection Variable adminPassword (from .env ADMIN_PASSWORD), and set Postman Working Directory to the repository root (or select files from postman/samples/ in requests 9-11).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "adminEmail", "value": "admin@lms.local", "type": "string" },
+    { "key": "adminPassword", "value": "PASTE_ADMIN_PASSWORD_FROM_DOTENV", "type": "string" },
+    { "key": "adminToken", "value": "", "type": "string" },
+    { "key": "studentEmail", "value": "", "type": "string" },
+    { "key": "studentToken", "value": "", "type": "string" },
+    { "key": "courseId", "value": "", "type": "string" },
+    { "key": "moduleId", "value": "", "type": "string" },
+    { "key": "videoLessonId", "value": "", "type": "string" },
+    { "key": "freeLessonId", "value": "", "type": "string" },
+    { "key": "docLessonId", "value": "", "type": "string" },
+    { "key": "thumbKey", "value": "", "type": "string" },
+    { "key": "docKey", "value": "", "type": "string" },
+    { "key": "rawVideoKey", "value": "", "type": "string" },
+    { "key": "streamingToken", "value": "", "type": "string" },
+    { "key": "variantPlaylistPath", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Login as Admin",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const pwd = pm.variables.get('adminPassword');",
+              "if (!pwd || pwd === 'PASTE_ADMIN_PASSWORD_FROM_DOTENV') {",
+              "  throw new Error('Set collection variable adminPassword to your .env ADMIN_PASSWORD (and Save) before running.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Admin token saved', function () {",
+              "  const token = pm.response.json().data.accessToken;",
+              "  pm.expect(token).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('adminToken', token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+      }
+    },
+    {
+      "name": "2. Register Student (Unenrolled)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('studentEmail', 'media_student_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Student token saved', function () {",
+              "  const token = pm.response.json().data.accessToken;",
+              "  pm.expect(token).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('studentToken', token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Media\",\n  \"lastName\": \"Learner\",\n  \"email\": \"{{studentEmail}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "3. Create Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('courseId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"HLS Video Streaming Masterclass\",\n  \"description\": \"Course for verifying media uploads, Kafka+FFmpeg HLS, and streaming tokens\",\n  \"price\": 0\n}" },
+        "url": { "raw": "{{baseUrl}}/api/courses", "host": ["{{baseUrl}}"], "path": ["api", "courses"] }
+      }
+    },
+    {
+      "name": "4. Publish Course",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/courses/{{courseId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "courses", "{{courseId}}", "publish"] }
+      }
+    },
+    {
+      "name": "5. Create Module",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('moduleId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Module 1: Streaming Architecture\",\n  \"description\": \"HLS + RustFS + FFmpeg\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/modules/course/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "modules", "course", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "6. Create Gated Video Lesson (free=false)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('videoLessonId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Gated HLS Lecture\",\n  \"description\": \"Requires active enrollment\",\n  \"type\": \"VIDEO\",\n  \"duration\": 60,\n  \"free\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/api/modules/{{moduleId}}/lessons", "host": ["{{baseUrl}}"], "path": ["api", "modules", "{{moduleId}}", "lessons"] }
+      }
+    },
+    {
+      "name": "7. Create Free Preview Lesson (free=true)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('freeLessonId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Free Preview Intro\",\n  \"description\": \"Accessible to any authenticated previewer\",\n  \"type\": \"VIDEO\",\n  \"duration\": 30,\n  \"free\": true\n}" },
+        "url": { "raw": "{{baseUrl}}/api/modules/{{moduleId}}/lessons", "host": ["{{baseUrl}}"], "path": ["api", "modules", "{{moduleId}}", "lessons"] }
+      }
+    },
+    {
+      "name": "8. Create Document Lesson (ARTICLE)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('docLessonId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Course Slides PDF\",\n  \"description\": \"Gated PDF attachment\",\n  \"type\": \"ARTICLE\",\n  \"duration\": 10,\n  \"free\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/api/modules/{{moduleId}}/lessons", "host": ["{{baseUrl}}"], "path": ["api", "modules", "{{moduleId}}", "lessons"] }
+      }
+    },
+    {
+      "name": "9. Upload Course Thumbnail (PNG)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Thumbnail fileKey returned', function () {",
+              "  const key = pm.response.json().data.fileKey;",
+              "  pm.expect(key).to.include('thumbnails/course-');",
+              "  pm.collectionVariables.set('thumbKey', key);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "file", "type": "file", "src": "postman/samples/sample-thumb.png" }
+          ]
+        },
+        "url": { "raw": "{{baseUrl}}/api/media/courses/{{courseId}}/thumbnail", "host": ["{{baseUrl}}"], "path": ["api", "media", "courses", "{{courseId}}", "thumbnail"] }
+      }
+    },
+    {
+      "name": "10. Upload Lesson Attachment (PDF)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Attachment fileKey returned', function () {",
+              "  const key = pm.response.json().data.fileKey;",
+              "  pm.expect(key).to.include('attachments/lesson-');",
+              "  pm.collectionVariables.set('docKey', key);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "file", "type": "file", "src": "postman/samples/sample-doc.pdf" }
+          ]
+        },
+        "url": { "raw": "{{baseUrl}}/api/media/lessons/{{docLessonId}}/attachment", "host": ["{{baseUrl}}"], "path": ["api", "media", "lessons", "{{docLessonId}}", "attachment"] }
+      }
+    },
+    {
+      "name": "11. Upload Lesson Video (Triggers Kafka + FFmpeg)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Video queued as PROCESSING', function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(data.mediaStatus).to.eql('PROCESSING');",
+              "  pm.collectionVariables.set('rawVideoKey', data.fileKey);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "file", "type": "file", "src": "postman/samples/sample-video.mp4" }
+          ]
+        },
+        "url": { "raw": "{{baseUrl}}/api/media/lessons/{{videoLessonId}}/video", "host": ["{{baseUrl}}"], "path": ["api", "media", "lessons", "{{videoLessonId}}", "video"] }
+      }
+    },
+    {
+      "name": "12. Unenrolled Student Blocked on Attachment /access (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/media/access?fileKey={{docKey}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "media", "access"],
+          "query": [{ "key": "fileKey", "value": "{{docKey}}" }]
+        }
+      }
+    },
+    {
+      "name": "13. Unenrolled Student Blocked on /stream-token (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/media/lessons/{{videoLessonId}}/stream-token", "host": ["{{baseUrl}}"], "path": ["api", "media", "lessons", "{{videoLessonId}}", "stream-token"] }
+      }
+    },
+    {
+      "name": "14. Unenrolled Student Allowed /stream-token on Free Preview Lesson",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/media/lessons/{{freeLessonId}}/stream-token", "host": ["{{baseUrl}}"], "path": ["api", "media", "lessons", "{{freeLessonId}}", "stream-token"] }
+      }
+    },
+    {
+      "name": "15. Check Transcoding Status Is READY (Waits 6s for FFmpeg)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["setTimeout(function() {}, 6000);"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Media status is READY with HLS content', function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(data.mediaStatus).to.eql('READY');",
+              "  pm.expect(data.hasContent).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/media/lessons/{{videoLessonId}}/status", "host": ["{{baseUrl}}"], "path": ["api", "media", "lessons", "{{videoLessonId}}", "status"] }
+      }
+    },
+    {
+      "name": "16. Enroll Student in Course",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 201', function () { pm.response.to.have.status(201); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "17. Enrolled Student Gets Attachment /access (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Presigned URL generated', function () {",
+              "  pm.expect(pm.response.json().data.url).to.include('http://localhost:9000/');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/media/access?fileKey={{docKey}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "media", "access"],
+          "query": [{ "key": "fileKey", "value": "{{docKey}}" }]
+        }
+      }
+    },
+    {
+      "name": "18. Enrolled Student Still Blocked on Raw Video /access (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/media/access?fileKey={{rawVideoKey}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "media", "access"],
+          "query": [{ "key": "fileKey", "value": "{{rawVideoKey}}" }]
+        }
+      }
+    },
+    {
+      "name": "19. Enrolled Student Issues Streaming Token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Streaming token saved', function () {",
+              "  const tok = pm.response.json().data.streamingToken;",
+              "  pm.expect(tok).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('streamingToken', tok);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/media/lessons/{{videoLessonId}}/stream-token", "host": ["{{baseUrl}}"], "path": ["api", "media", "lessons", "{{videoLessonId}}", "stream-token"] }
+      }
+    },
+    {
+      "name": "20. Exchange Token for Watermarked HLS Watch URL",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Returns HLS master playlist URL and watermark', function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(data.videoUrl).to.include('/hls/master.m3u8?token=');",
+              "  pm.expect(data.watermark).to.be.a('string').and.not.empty;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/media/lessons/{{videoLessonId}}/watch?token={{streamingToken}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "media", "lessons", "{{videoLessonId}}", "watch"],
+          "query": [{ "key": "token", "value": "{{streamingToken}}" }]
+        }
+      }
+    },
+    {
+      "name": "21. Fetch Rewritten HLS Master Playlist (No Bearer Needed)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Master playlist contains rewritten variant URLs', function () {",
+              "  const body = pm.response.text();",
+              "  pm.expect(body).to.include('#EXTM3U');",
+              "  pm.expect(body).to.include('/hls/720p/index.m3u8?token=');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/media/lessons/{{videoLessonId}}/hls/master.m3u8?token={{streamingToken}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "media", "lessons", "{{videoLessonId}}", "hls", "master.m3u8"],
+          "query": [{ "key": "token", "value": "{{streamingToken}}" }]
+        }
+      }
+    },
+    {
+      "name": "22. Fetch 720p Variant Playlist (Presigned RustFS Segments)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Variant playlist contains presigned RustFS .ts segment URLs', function () {",
+              "  const body = pm.response.text();",
+              "  pm.expect(body).to.include('#EXTM3U');",
+              "  pm.expect(body).to.include('http://localhost:9000/');",
+              "  pm.expect(body).to.include('segment_000.ts');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/media/lessons/{{videoLessonId}}/hls/720p/index.m3u8?token={{streamingToken}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "media", "lessons", "{{videoLessonId}}", "hls", "720p", "index.m3u8"],
+          "query": [{ "key": "token", "value": "{{streamingToken}}" }]
+        }
+      }
+    },
+    {
+      "name": "23. Drop Course Revokes HLS Stream Immediately",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/drop/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "drop", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "24. Dropped Student Blocked From Master Playlist (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/media/lessons/{{videoLessonId}}/hls/master.m3u8?token={{streamingToken}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "media", "lessons", "{{videoLessonId}}", "hls", "master.m3u8"],
+          "query": [{ "key": "token", "value": "{{streamingToken}}" }]
+        }
+      }
+    }
+  ]
+}
