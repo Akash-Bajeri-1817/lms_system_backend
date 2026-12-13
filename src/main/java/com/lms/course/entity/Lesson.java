@@ -42,6 +42,11 @@ public class Lesson {
     private LessonType type;
 
     @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "media_status", nullable = false, length = 20)
+    private MediaStatus mediaStatus = MediaStatus.NONE;
+
+    @Builder.Default
     @Column(nullable = false)
     private Integer duration = 0;
 
