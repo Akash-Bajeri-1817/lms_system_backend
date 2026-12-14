@@ -2,10 +2,8 @@ package com.lms.assessment.entity;
 
 import com.lms.user.entity.User;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
@@ -13,16 +11,17 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = {"student", "quiz", "answers"})
 @Entity
 @Table(
         name = "submissions",
-        uniqueConstraints = @UniqueConstraint(
-                columnNames = {"student_id", "quiz_id"}
-        )
+        uniqueConstraints = @UniqueConstraint(columnNames = {"student_id", "quiz_id"})
 )
 public class Submission {
 
@@ -56,7 +55,9 @@ public class Submission {
     @Column(nullable = false)
     private boolean passed;
 
-    @OneToMany(mappedBy = "submission", cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "submission", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id ASC")
+    @BatchSize(size = 50)
     @Builder.Default
     private List<SubmissionAnswer> answers = new ArrayList<>();
 

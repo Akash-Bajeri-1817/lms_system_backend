@@ -151,7 +151,7 @@ public class EmailTemplateService {
                     </tr>
                 </table>
             </div>
-            """.formatted(firstName, quizTitle, score,
+            """.formatted(escape(firstName), escape(quizTitle), score,
                 totalMarks, percentage, statusColor, statusText));
     }
 

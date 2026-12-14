@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -13,6 +14,8 @@ import java.util.List;
 @AllArgsConstructor
 public class QuizResponse {
     private Long id;
+    private Long courseId;
+    private String courseTitle;
     private String title;
     private String description;
     private Integer passingScore;
@@ -21,5 +24,6 @@ public class QuizResponse {
     private boolean published;
     private int questionCount;
     private LocalDateTime createdAt;
-    private List<QuestionResponse> questions;  // null when listing, filled when viewing one quiz
+    private LocalDateTime updatedAt;
+    private List<QuestionResponse> questions;
 }

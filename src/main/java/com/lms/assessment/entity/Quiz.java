@@ -2,10 +2,8 @@ package com.lms.assessment.entity;
 
 import com.lms.course.entity.Course;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -13,10 +11,13 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = {"course", "questions"})
 @Entity
 @Table(name = "quizzes")
 public class Quiz {
@@ -36,10 +37,10 @@ public class Quiz {
     private String description;
 
     @Column(name = "passing_score", nullable = false)
-    private Integer passingScore;      // percentage needed to pass e.g. 70
+    private Integer passingScore;
 
     @Column(name = "time_limit")
-    private Integer timeLimit;         // in minutes, null = no limit
+    private Integer timeLimit;
 
     @Column(name = "total_marks", nullable = false)
     private Integer totalMarks;
@@ -49,6 +50,7 @@ public class Quiz {
 
     @OneToMany(mappedBy = "quiz", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("position ASC")
+    @BatchSize(size = 50)
     @Builder.Default
     private List<Question> questions = new ArrayList<>();
 
