@@ -1,15 +1,15 @@
 package com.lms.assessment.entity;
 
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = {"submission", "question", "selectedOption"})
 @Entity
 @Table(name = "submission_answers")
 public class SubmissionAnswer {
@@ -27,7 +27,7 @@ public class SubmissionAnswer {
     private Question question;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "option_id")    // nullable — student may skip
+    @JoinColumn(name = "option_id")
     private Option selectedOption;
 
     @Column(name = "is_correct", nullable = false)

@@ -1,0 +1,486 @@
+{
+  "info": {
+    "name": "LMS Backend - Module 6 (Assessments & Quizzes)",
+    "_postman_id": "lms-module-6-assessments-quizzes",
+    "description": "End-to-end verification for quiz authoring, nested validation, update/delete locks after submissions, publishing, enrollment-gated quiz taking (hidden correct flags), auto-grading with answer breakdown, duplicate attempt 409, and paginated instructor results. Set Collection Variable adminPassword (from .env ADMIN_PASSWORD) and Save before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "adminEmail", "value": "admin@lms.local", "type": "string" },
+    { "key": "adminPassword", "value": "PASTE_ADMIN_PASSWORD_FROM_DOTENV", "type": "string" },
+    { "key": "adminToken", "value": "", "type": "string" },
+    { "key": "studentEmail", "value": "", "type": "string" },
+    { "key": "studentToken", "value": "", "type": "string" },
+    { "key": "courseId", "value": "", "type": "string" },
+    { "key": "quizId", "value": "", "type": "string" },
+    { "key": "draftQuizId", "value": "", "type": "string" },
+    { "key": "q1Id", "value": "", "type": "string" },
+    { "key": "q1CorrectOptId", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Login as Admin",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const pwd = pm.variables.get('adminPassword');",
+              "if (!pwd || pwd === 'PASTE_ADMIN_PASSWORD_FROM_DOTENV') {",
+              "  throw new Error('Set collection variable adminPassword to your .env ADMIN_PASSWORD (and Save) before running.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Admin token saved', function () {",
+              "  const token = pm.response.json().data.accessToken;",
+              "  pm.expect(token).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('adminToken', token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+      }
+    },
+    {
+      "name": "2. Register Student",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('studentEmail', 'quiz_student_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Student token saved', function () {",
+              "  const token = pm.response.json().data.accessToken;",
+              "  pm.expect(token).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('studentToken', token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Quiz\",\n  \"lastName\": \"Learner\",\n  \"email\": \"{{studentEmail}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "3. Create Course For Quiz Tests",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('courseId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Java Assessments Course\",\n  \"description\": \"Course for verifying Module 6 quizzes\",\n  \"price\": 0\n}" },
+        "url": { "raw": "{{baseUrl}}/api/courses", "host": ["{{baseUrl}}"], "path": ["api", "courses"] }
+      }
+    },
+    {
+      "name": "4. Publish Course",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/courses/{{courseId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "courses", "{{courseId}}", "publish"] }
+      }
+    },
+    {
+      "name": "5. Nested Validation Rejects Invalid Quiz (400)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 400', function () { pm.response.to.have.status(400); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Broken Quiz\",\n  \"passingScore\": 150,\n  \"questions\": [\n    {\n      \"questionText\": \"\",\n      \"marks\": 0,\n      \"options\": [{ \"optionText\": \"Only one\", \"correct\": true }]\n    }\n  ]\n}"
+        },
+        "url": { "raw": "{{baseUrl}}/api/quizzes/course/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "course", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "6. Create Quiz (Draft)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Total marks computed and draft saved', function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(data.totalMarks).to.eql(5);",
+              "  pm.expect(data.published).to.eql(false);",
+              "  pm.collectionVariables.set('quizId', data.id);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Module 1 Assessment\",\n  \"description\": \"Core Java & Spring quiz\",\n  \"passingScore\": 60,\n  \"timeLimit\": 15,\n  \"questions\": [\n    {\n      \"questionText\": \"Which annotation marks a Spring service bean?\",\n      \"marks\": 3,\n      \"options\": [\n        { \"optionText\": \"@Service\", \"correct\": true },\n        { \"optionText\": \"@Table\", \"correct\": false }\n      ]\n    },\n    {\n      \"questionText\": \"Default HTTP port?\",\n      \"marks\": 2,\n      \"options\": [\n        { \"optionText\": \"80\", \"correct\": true },\n        { \"optionText\": \"21\", \"correct\": false }\n      ]\n    }\n  ]\n}"
+        },
+        "url": { "raw": "{{baseUrl}}/api/quizzes/course/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "course", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "7. Create Second Draft Quiz To Delete",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('draftQuizId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Temp Draft Quiz\",\n  \"passingScore\": 50,\n  \"questions\": [\n    {\n      \"questionText\": \"Temp Q\",\n      \"marks\": 1,\n      \"options\": [\n        { \"optionText\": \"A\", \"correct\": true },\n        { \"optionText\": \"B\", \"correct\": false }\n      ]\n    }\n  ]\n}"
+        },
+        "url": { "raw": "{{baseUrl}}/api/quizzes/course/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "course", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "8. Delete Unused Draft Quiz (200)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{draftQuizId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{draftQuizId}}"] }
+      }
+    },
+    {
+      "name": "9. Update Quiz Before Any Submissions (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Updated title applied', function () {",
+              "  pm.expect(pm.response.json().data.title).to.eql('Module 1 Assessment (Updated)');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Module 1 Assessment (Updated)\",\n  \"description\": \"Updated before publishing\",\n  \"passingScore\": 60,\n  \"timeLimit\": 20,\n  \"questions\": [\n    {\n      \"questionText\": \"Which annotation marks a Spring service bean?\",\n      \"marks\": 3,\n      \"options\": [\n        { \"optionText\": \"@Service\", \"correct\": true },\n        { \"optionText\": \"@Table\", \"correct\": false }\n      ]\n    },\n    {\n      \"questionText\": \"Default HTTP port?\",\n      \"marks\": 2,\n      \"options\": [\n        { \"optionText\": \"80\", \"correct\": true },\n        { \"optionText\": \"21\", \"correct\": false }\n      ]\n    }\n  ]\n}"
+        },
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}"] }
+      }
+    },
+    {
+      "name": "10. Publish Quiz (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Quiz marked published', function () { pm.expect(pm.response.json().data.published).to.eql(true); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "publish"] }
+      }
+    },
+    {
+      "name": "11. Duplicate Publish Returns 409",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 409', function () { pm.response.to.have.status(409); });"] } }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "publish"] }
+      }
+    },
+    {
+      "name": "12. Unenrolled Student Blocked From Course Quizzes (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/course/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "course", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "13. Unenrolled Student Blocked From Taking Quiz (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/take", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "take"] }
+      }
+    },
+    {
+      "name": "14. Enroll Student in Course (201)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 201', function () { pm.response.to.have.status(201); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "15. Enrolled Student Lists Course Quizzes (Lightweight)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Questions omitted in course listing', function () {",
+              "  const list = pm.response.json().data;",
+              "  pm.expect(list.length).to.be.above(0);",
+              "  pm.expect(list[0].questions).to.eql(null);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/course/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "course", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "16. Student Takes Quiz (Correct Flags Hidden)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Options hide correct flags and save Q1 IDs', function () {",
+              "  const questions = pm.response.json().data.questions;",
+              "  pm.expect(questions.length).to.eql(2);",
+              "  pm.expect(questions[0].options[0].correct).to.eql(null);",
+              "  pm.collectionVariables.set('q1Id', questions[0].id);",
+              "  const rightOpt = questions[0].options.find(o => o.optionText === '@Service') || questions[0].options[0];",
+              "  pm.collectionVariables.set('q1CorrectOptId', rightOpt.id);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/take", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "take"] }
+      }
+    },
+    {
+      "name": "17. Owner Reviews Quiz (Correct Flags Visible)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Correct answers revealed to instructor', function () {",
+              "  const opt = pm.response.json().data.questions[0].options.find(o => o.optionText === '@Service');",
+              "  pm.expect(opt.correct).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/review", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "review"] }
+      }
+    },
+    {
+      "name": "18. Submit Quiz & Verify Grading + Answer Breakdown",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Score 3/5 (60%) passed with answer breakdown', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.score).to.eql(3);",
+              "  pm.expect(d.totalMarks).to.eql(5);",
+              "  pm.expect(d.attempted).to.eql(1);",
+              "  pm.expect(d.passed).to.eql(true);",
+              "  pm.expect(d.answers.length).to.eql(2);",
+              "  pm.expect(d.answers[0].correct).to.eql(true);",
+              "  pm.expect(d.answers[1].selectedOptionId).to.eql(null);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"answers\": {\n    \"{{q1Id}}\": {{q1CorrectOptId}}\n  }\n}" },
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/submit", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "submit"] }
+      }
+    },
+    {
+      "name": "19. Duplicate Quiz Submit Returns 409",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 409', function () { pm.response.to.have.status(409); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"answers\": {}\n}" },
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/submit", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "submit"] }
+      }
+    },
+    {
+      "name": "20. Delete Quiz After Submissions Blocked (409)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 409', function () { pm.response.to.have.status(409); });"] } }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}"] }
+      }
+    },
+    {
+      "name": "21. Student Gets My Result With Breakdown (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('My result matches submitted attempt', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.quizId).to.eql(Number(pm.collectionVariables.get('quizId')));",
+              "  pm.expect(d.answers.length).to.eql(2);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/my-result", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "my-result"] }
+      }
+    },
+    {
+      "name": "22. Owner Gets Paginated Quiz Results (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Paginated results include student details', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.totalElements).to.eql(1);",
+              "  pm.expect(d.content[0].studentEmail).to.eql(pm.collectionVariables.get('studentEmail'));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/results?page=0&size=10", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "results"], "query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "10" }] }
+      }
+    }
+  ]
+}
