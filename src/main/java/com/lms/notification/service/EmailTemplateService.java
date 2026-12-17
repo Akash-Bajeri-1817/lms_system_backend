@@ -113,14 +113,18 @@ public class EmailTemplateService {
                 </p>
             </div>
             <p>Share your achievement with the world!</p>
-            <a href="http://localhost:8080/api/progress/certificates/verify/%s"
+            <a href="%s/api/progress/certificates/verify/%s"
                style="background: #16a34a; color: white; padding: 12px 24px;
                       border-radius: 6px; text-decoration: none;
                       display: inline-block; margin-top: 16px;">
                 Verify Certificate
             </a>
-            """.formatted(firstName, courseTitle,
-                certificateNumber, certificateNumber));
+            """.formatted(escape(firstName), escape(courseTitle),
+                escape(certificateNumber), normalizeBaseUrl(), escape(certificateNumber)));
+    }
+
+    private String normalizeBaseUrl() {
+        return baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     }
 
     public String quizResultEmail(String firstName, String quizTitle,

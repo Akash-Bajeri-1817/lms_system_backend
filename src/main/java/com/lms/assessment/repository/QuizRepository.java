@@ -19,4 +19,6 @@ public interface QuizRepository extends JpaRepository<Quiz, Long> {
 
     @EntityGraph(attributePaths = {"course"})
     List<Quiz> findByCourseIdAndPublishedTrueOrderByCreatedAtDesc(Long courseId);
+
+    long countByCourseIdAndPublishedTrue(Long courseId);
 }

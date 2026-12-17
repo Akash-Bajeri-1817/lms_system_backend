@@ -25,4 +25,6 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
 
     @EntityGraph(attributePaths = {"quiz", "student"})
     Page<Submission> findByQuizId(Long quizId, Pageable pageable);
+
+    long countByStudentIdAndQuizCourseIdAndQuizPublishedTrueAndPassedTrue(Long studentId, Long courseId);
 }

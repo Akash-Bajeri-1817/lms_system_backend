@@ -1,9 +1,15 @@
 package com.lms.progress.dto;
 
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 @Data
 public class LessonProgressRequest {
-    private Integer watchedSeconds;   // how many seconds watched so far
-    private boolean completed;        // has the student finished this lesson
+
+    @NotNull(message = "Watched seconds is required")
+    @Min(value = 0, message = "Watched seconds cannot be negative")
+    private Integer watchedSeconds = 0;
+
+    private boolean completed;
 }

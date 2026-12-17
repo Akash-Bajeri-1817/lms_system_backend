@@ -2,6 +2,7 @@ package com.lms.assessment.service;
 
 import com.lms.assessment.dto.*;
 import com.lms.assessment.entity.*;
+import com.lms.assessment.event.QuizPassedEvent;
 import com.lms.assessment.repository.QuizRepository;
 import com.lms.assessment.repository.SubmissionRepository;
 import com.lms.common.PageResponse;
@@ -20,6 +21,7 @@ import com.lms.notification.service.EmailTemplateService;
 import com.lms.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -52,6 +54,7 @@ public class QuizService {
     private final CourseAccessHelper courseAccessHelper;
     private final EmailService emailService;
     private final EmailTemplateService templateService;
+    private final ApplicationEventPublisher applicationEventPublisher;
 
     @Transactional
     public QuizResponse createQuiz(Long courseId, QuizRequest request) {
@@ -249,6 +252,9 @@ public class QuizService {
         submission.setAnswers(submissionAnswers);
 
         Submission saved = submissionRepository.save(submission);
+        if (saved.isPassed()) {
+            applicationEventPublisher.publishEvent(new QuizPassedEvent(student.getId(), quiz.getCourse().getId()));
+        }
         String studentEmail = student.getEmail();
         String studentFirstName = student.getFirstName();
         String quizTitle = quiz.getTitle();

@@ -126,7 +126,10 @@ public class CertificatePdfService {
                     valueFont
             ));
 
-            String verifyUrl = baseUrl + "/api/progress/certificates/verify/"
+            String normalizedBase = baseUrl != null && baseUrl.endsWith("/")
+                    ? baseUrl.substring(0, baseUrl.length() - 1)
+                    : (baseUrl != null ? baseUrl : "http://localhost:8080");
+            String verifyUrl = normalizedBase + "/api/progress/certificates/verify/"
                     + certificate.getCertificateNumber();
             byte[] qrBytes = generateQRCode(verifyUrl, 120, 120);
             Image qrImage = Image.getInstance(qrBytes);
