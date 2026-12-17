@@ -1,150 +1,138 @@
 package com.lms.review.service;
 
+import com.lms.course.entity.Course;
+import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
+import com.lms.course.service.CourseAccessHelper;
+import com.lms.enrollment.entity.EnrollmentStatus;
 import com.lms.enrollment.repository.EnrollmentRepository;
+import com.lms.exception.ConflictException;
+import com.lms.exception.ForbiddenOperationException;
+import com.lms.exception.ResourceNotFoundException;
 import com.lms.review.dto.CourseRatingResponse;
 import com.lms.review.dto.ReviewRequest;
 import com.lms.review.dto.ReviewResponse;
 import com.lms.review.entity.Review;
 import com.lms.review.repository.ReviewRepository;
 import com.lms.search.service.SearchService;
-import com.lms.user.repository.UserRepository;
+import com.lms.user.entity.User;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
+/**
+ * Manages enrollment-gated course reviews, admin moderation, rating breakdowns, and post-commit ES sync.
+ */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReviewService {
 
+    private static final int MAX_PAGE_SIZE = 50;
+
     private final ReviewRepository reviewRepository;
     private final CourseRepository courseRepository;
-    private final UserRepository userRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final CourseAccessHelper courseAccessHelper;
     private final SearchService searchService;
 
-    // student submits a review
     @Transactional
-    public ReviewResponse createReview(Long courseId,
-                                       ReviewRequest request) {
-        var email = SecurityContextHolder.getContext()
-                .getAuthentication().getName();
+    public ReviewResponse createReview(Long courseId, ReviewRequest request) {
+        User student = courseAccessHelper.getCurrentUser();
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
 
-        var student = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        var course = courseRepository.findById(courseId)
-                .orElseThrow(() ->
-                        new RuntimeException("Course not found")
-                );
-
-        // only enrolled students can review
-        if (!enrollmentRepository.existsByStudentIdAndCourseId(
-                student.getId(), courseId)) {
-            throw new RuntimeException(
-                    "You must be enrolled to review this course"
-            );
+        if (course.getStatus() != CourseStatus.PUBLISHED) {
+            throw new ResourceNotFoundException("Course not found");
         }
 
-        // one review per student per course
-        if (reviewRepository.existsByStudentIdAndCourseId(
-                student.getId(), courseId)) {
-            throw new RuntimeException(
-                    "You have already reviewed this course"
-            );
+        boolean activelyEnrolled = enrollmentRepository.existsByStudentIdAndCourseIdAndStatusNot(
+                student.getId(), courseId, EnrollmentStatus.DROPPED);
+        if (!activelyEnrolled) {
+            throw new ForbiddenOperationException("You must have an active enrollment to review this course");
         }
 
-        var review = Review.builder()
+        if (reviewRepository.existsByStudentIdAndCourseId(student.getId(), courseId)) {
+            throw new ConflictException("You have already reviewed this course");
+        }
+
+        Review review = Review.builder()
                 .student(student)
                 .course(course)
                 .rating(request.getRating())
-                .comment(request.getComment())
+                .comment(normalizeComment(request.getComment()))
                 .build();
 
-        var saved = reviewRepository.save(review);
-
-        // update average rating in Elasticsearch
-        Double newAverage = reviewRepository
-                .findAverageRatingByCourseId(courseId);
-        searchService.updateCourseRating(courseId, newAverage);
-
+        Review saved = reviewRepository.save(review);
+        schedulePostCommit(() -> safeSyncCourseRating(courseId));
         return mapToResponse(saved);
     }
 
-    // student updates their existing review
     @Transactional
-    public ReviewResponse updateReview(Long courseId,
-                                       ReviewRequest request) {
-        var email = SecurityContextHolder.getContext()
-                .getAuthentication().getName();
-
-        var student = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        var review = reviewRepository
-                .findByStudentIdAndCourseId(student.getId(), courseId)
-                .orElseThrow(() ->
-                        new RuntimeException("Review not found")
-                );
+    public ReviewResponse updateReview(Long courseId, ReviewRequest request) {
+        User student = courseAccessHelper.getCurrentUser();
+        Review review = reviewRepository.findByStudentIdAndCourseId(student.getId(), courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Review not found"));
 
         review.setRating(request.getRating());
-        review.setComment(request.getComment());
+        review.setComment(normalizeComment(request.getComment()));
 
-        var saved = reviewRepository.save(review);
-
-        // update Elasticsearch with new average
-        Double newAverage = reviewRepository
-                .findAverageRatingByCourseId(courseId);
-        searchService.updateCourseRating(courseId, newAverage);
-
+        Review saved = reviewRepository.save(review);
+        schedulePostCommit(() -> safeSyncCourseRating(courseId));
         return mapToResponse(saved);
     }
 
-    // student deletes their review
     @Transactional
     public void deleteReview(Long courseId) {
-        var email = SecurityContextHolder.getContext()
-                .getAuthentication().getName();
-
-        var student = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        var review = reviewRepository
-                .findByStudentIdAndCourseId(student.getId(), courseId)
-                .orElseThrow(() ->
-                        new RuntimeException("Review not found")
-                );
+        User student = courseAccessHelper.getCurrentUser();
+        Review review = reviewRepository.findByStudentIdAndCourseId(student.getId(), courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Review not found"));
 
         reviewRepository.delete(review);
-
-        // update Elasticsearch with new average
-        Double newAverage = reviewRepository
-                .findAverageRatingByCourseId(courseId);
-        searchService.updateCourseRating(courseId,
-                newAverage != null ? newAverage : 0.0);
+        schedulePostCommit(() -> safeSyncCourseRating(courseId));
     }
 
-    // get all reviews for a course with rating breakdown
-    public CourseRatingResponse getCourseReviews(Long courseId, int page,
-                                                 int size) {
-        var course = courseRepository.findById(courseId)
-                .orElseThrow(() ->
-                        new RuntimeException("Course not found")
-                );
+    @Transactional
+    public void deleteReviewById(Long reviewId) {
+        Review review = reviewRepository.findWithCourseById(reviewId)
+                .orElseThrow(() -> new ResourceNotFoundException("Review not found"));
+        Long courseId = review.getCourse().getId();
 
-        // get paginated reviews
-        var reviewPage = reviewRepository
-                .findByCourseIdOrderByCreatedAtDesc(
-                        courseId, PageRequest.of(page, size)
-                );
+        reviewRepository.delete(review);
+        schedulePostCommit(() -> safeSyncCourseRating(courseId));
+        log.info("Review {} deleted by admin moderation for course {}", reviewId, courseId);
+    }
 
-        // calculate rating breakdown
-        Double average = reviewRepository
-                .findAverageRatingByCourseId(courseId);
+    @Transactional(readOnly = true)
+    public CourseRatingResponse getCourseReviews(Long courseId, int page, int size) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+        courseAccessHelper.assertCanViewCourse(course);
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+
+        Page<Review> reviewPage = reviewRepository.findByCourseIdOrderByCreatedAtDesc(
+                courseId, PageRequest.of(safePage, safeSize));
+
+        Map<Integer, Integer> countsByStar = new HashMap<>();
+        for (Object[] row : reviewRepository.countRatingsGroupedByCourseId(courseId)) {
+            int star = ((Number) row[0]).intValue();
+            int count = ((Number) row[1]).intValue();
+            countsByStar.put(star, count);
+        }
+
+        long totalReviews = countsByStar.values().stream().mapToLong(Integer::longValue).sum();
+        Double average = totalReviews > 0 ? reviewRepository.findAverageRatingByCourseId(courseId) : 0.0;
 
         List<ReviewResponse> reviews = reviewPage.getContent()
                 .stream()
@@ -154,34 +142,58 @@ public class ReviewService {
         return CourseRatingResponse.builder()
                 .courseId(courseId)
                 .courseTitle(course.getTitle())
-                .averageRating(average != null
-                        ? Math.round(average * 10.0) / 10.0 : 0.0)
-                .totalReviews(reviewRepository.countByCourseId(courseId))
-                .fiveStars((int) reviewRepository
-                        .countByCourseIdAndRating(courseId, 5))
-                .fourStars((int) reviewRepository
-                        .countByCourseIdAndRating(courseId, 4))
-                .threeStars((int) reviewRepository
-                        .countByCourseIdAndRating(courseId, 3))
-                .twoStars((int) reviewRepository
-                        .countByCourseIdAndRating(courseId, 2))
-                .oneStar((int) reviewRepository
-                        .countByCourseIdAndRating(courseId, 1))
+                .averageRating(roundAverage(average))
+                .totalReviews(totalReviews)
+                .fiveStars(countsByStar.getOrDefault(5, 0))
+                .fourStars(countsByStar.getOrDefault(4, 0))
+                .threeStars(countsByStar.getOrDefault(3, 0))
+                .twoStars(countsByStar.getOrDefault(2, 0))
+                .oneStar(countsByStar.getOrDefault(1, 0))
                 .reviews(reviews)
                 .build();
     }
 
+    private void safeSyncCourseRating(Long courseId) {
+        try {
+            Double newAverage = reviewRepository.findAverageRatingByCourseId(courseId);
+            searchService.updateCourseRating(courseId, roundAverage(newAverage));
+        } catch (Exception ex) {
+            log.warn("Failed to sync course {} rating to Elasticsearch: {}", courseId, ex.getMessage());
+        }
+    }
+
+    private double roundAverage(Double value) {
+        return value == null ? 0.0 : Math.round(value * 10.0) / 10.0;
+    }
+
+    private String normalizeComment(String comment) {
+        return comment == null ? null : comment.trim();
+    }
+
     private ReviewResponse mapToResponse(Review r) {
+        User student = r.getStudent();
         return ReviewResponse.builder()
                 .id(r.getId())
-                .studentName(
-                        r.getStudent().getFirstName() + " " +
-                                r.getStudent().getLastName()
-                )
+                .courseId(r.getCourse().getId())
+                .studentId(student.getId())
+                .studentName((student.getFirstName() + " " + student.getLastName()).trim())
                 .rating(r.getRating())
                 .comment(r.getComment())
                 .createdAt(r.getCreatedAt())
                 .updatedAt(r.getUpdatedAt())
                 .build();
+    }
+
+    private void schedulePostCommit(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
+        }
     }
 }

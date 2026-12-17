@@ -40,7 +40,7 @@ public class CourseDocument {
     @Field(type = FieldType.Keyword)
     private String status;
 
-    @Field(type = FieldType.Keyword)
+    @Field(type = FieldType.Text, analyzer = "standard")
     private String instructorName;
 
     @Field(type = FieldType.Double)
