@@ -1,0 +1,456 @@
+{
+  "info": {
+    "name": "LMS Backend - Module 8 (Reviews & Search)",
+    "_postman_id": "lms-module-8-reviews-search",
+    "description": "End-to-end verification for enrollment-gated course reviews (201 Created, duplicate 409, DROPPED blocked, draft hidden, rating breakdown, admin moderation delete) and Elasticsearch course search (status=PUBLISHED filter, bounds validation, rating sync, admin POST /api/search/reindex). Set Collection Variable adminPassword (from .env ADMIN_PASSWORD) and Save before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "adminEmail", "value": "admin@lms.local", "type": "string" },
+    { "key": "adminPassword", "value": "PASTE_ADMIN_PASSWORD_FROM_DOTENV", "type": "string" },
+    { "key": "adminToken", "value": "", "type": "string" },
+    { "key": "student1Email", "value": "", "type": "string" },
+    { "key": "student1Token", "value": "", "type": "string" },
+    { "key": "student2Email", "value": "", "type": "string" },
+    { "key": "student2Token", "value": "", "type": "string" },
+    { "key": "searchKeyword", "value": "", "type": "string" },
+    { "key": "courseId", "value": "", "type": "string" },
+    { "key": "reviewId", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Login as Admin",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const pwd = pm.variables.get('adminPassword');",
+              "if (!pwd || pwd === 'PASTE_ADMIN_PASSWORD_FROM_DOTENV') {",
+              "  throw new Error('Set collection variable adminPassword to your .env ADMIN_PASSWORD (and Save) before running.');",
+              "}",
+              "pm.collectionVariables.set('searchKeyword', 'ElasticMod8' + Date.now());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Admin token saved', function () {",
+              "  const token = pm.response.json().data.accessToken;",
+              "  pm.expect(token).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('adminToken', token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+      }
+    },
+    {
+      "name": "2. Register Primary Student",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('student1Email', 'rev_s1_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('student1Token', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Review\",\n  \"lastName\": \"Learner\",\n  \"email\": \"{{student1Email}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "3. Register Secondary Student (Will Drop)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('student2Email', 'rev_s2_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('student2Token', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Dropped\",\n  \"lastName\": \"Tester\",\n  \"email\": \"{{student2Email}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "4. Create Draft Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('courseId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"{{searchKeyword}} Search & Reviews Course\",\n  \"description\": \"Testing Module 8 review gating and Elasticsearch indexing\",\n  \"price\": 0\n}" },
+        "url": { "raw": "{{baseUrl}}/api/courses", "host": ["{{baseUrl}}"], "path": ["api", "courses"] }
+      }
+    },
+    {
+      "name": "5. Draft Course Reviews Hidden From Public (404)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 404', function () { pm.response.to.have.status(404); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "6. Publish Course",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/courses/{{courseId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "courses", "{{courseId}}", "publish"] }
+      }
+    },
+    {
+      "name": "7. Unenrolled Student Blocked From Reviewing (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"rating\": 5,\n  \"comment\": \"Not enrolled yet\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "8. Enroll Primary Student (201)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 201', function () { pm.response.to.have.status(201); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "9. Enroll Secondary Student (201)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 201', function () { pm.response.to.have.status(201); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student2Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "10. Secondary Student Drops Course (200)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student2Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/drop/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "drop", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "11. Dropped Student Blocked From Reviewing (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student2Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"rating\": 2,\n  \"comment\": \"Dropped\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "12. Rating Above 5 Rejected (400)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 400', function () { pm.response.to.have.status(400); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"rating\": 6,\n  \"comment\": \"Out of range\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "13. Enrolled Student Creates Review (201)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Review created and ID saved', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.rating).to.eql(4);",
+              "  pm.collectionVariables.set('reviewId', d.id);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"rating\": 4,\n  \"comment\": \"Clear explanations\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "14. Duplicate Review Returns 409",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 409', function () { pm.response.to.have.status(409); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"rating\": 5,\n  \"comment\": \"Duplicate\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "15. Update Own Review (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Updated rating to 5', function () { pm.expect(pm.response.json().data.rating).to.eql(5); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"rating\": 5,\n  \"comment\": \"Updated to 5 stars!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "16. Get Course Reviews & Rating Breakdown (Public)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Breakdown shows average 5.0 and 1 five-star review', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.averageRating).to.eql(5);",
+              "  pm.expect(d.totalReviews).to.eql(1);",
+              "  pm.expect(d.fiveStars).to.eql(1);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "17. Search Published Courses in Elasticsearch",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["setTimeout(function() {}, 1500);"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Course found with updated rating in ES', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.totalElements).to.be.above(0);",
+              "  pm.expect(d.content[0].averageRating).to.eql(5);",
+              "  pm.expect(d.content[0].status).to.eql('PUBLISHED');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/search/courses?query={{searchKeyword}}&sortBy=rating&freeOnly=true",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "search", "courses"],
+          "query": [
+            { "key": "query", "value": "{{searchKeyword}}" },
+            { "key": "sortBy", "value": "rating" },
+            { "key": "freeOnly", "value": "true" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "18. Invalid Search Bounds Rejected (400)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 400', function () { pm.response.to.have.status(400); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/search/courses?size=0",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "search", "courses"],
+          "query": [{ "key": "size", "value": "0" }]
+        }
+      }
+    },
+    {
+      "name": "19. Student Blocked From Search Reindex (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/search/reindex", "host": ["{{baseUrl}}"], "path": ["api", "search", "reindex"] }
+      }
+    },
+    {
+      "name": "20. Admin Rebuilds Elasticsearch Index (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('At least 1 published course reindexed', function () {",
+              "  pm.expect(pm.response.json().data.indexedCourses).to.be.above(0);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/search/reindex", "host": ["{{baseUrl}}"], "path": ["api", "search", "reindex"] }
+      }
+    },
+    {
+      "name": "21. Non-Admin Blocked From Moderation Delete (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student2Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/reviews/{{reviewId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "{{reviewId}}"] }
+      }
+    },
+    {
+      "name": "22. Admin Moderation Deletes Review (200)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/reviews/{{reviewId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "{{reviewId}}"] }
+      }
+    },
+    {
+      "name": "23. Review Count Resets to 0 After Delete",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Total reviews is 0', function () { pm.expect(pm.response.json().data.totalReviews).to.eql(0); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{baseUrl}}/api/reviews/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "reviews", "courses", "{{courseId}}"] }
+      }
+    }
+  ]
+}
