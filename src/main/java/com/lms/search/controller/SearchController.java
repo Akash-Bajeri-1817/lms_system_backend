@@ -9,47 +9,51 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/search")
 @RequiredArgsConstructor
-@Tag(name = "Search", description = "Elasticsearch powered course search")
+@Tag(name = "Search", description = "Elasticsearch course search and index recovery endpoints")
 public class SearchController {
 
     private final SearchService searchService;
 
-    @Operation(summary = "Search courses with filters and sorting")
+    @Operation(summary = "Search published courses with filters and sorting")
     @GetMapping("/courses")
-    public ResponseEntity<ApiResponse<PageResponse<SearchResponse>>>
-    searchCourses(
+    public ResponseEntity<ApiResponse<PageResponse<SearchResponse>>> searchCourses(
             @RequestParam(required = false) String query,
-            @RequestParam(required = false) Double minPrice,
-            @RequestParam(required = false) Double maxPrice,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(required = false) Double minRating,
             @RequestParam(required = false) Boolean freeOnly,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
-            @RequestParam(defaultValue = "relevance") String sortBy
-    ) {
+            @RequestParam(defaultValue = "relevance") String sortBy) {
 
         SearchRequest request = new SearchRequest();
         request.setQuery(query);
-        request.setMinPrice(minPrice != null
-                ? java.math.BigDecimal.valueOf(minPrice) : null);
-        request.setMaxPrice(maxPrice != null
-                ? java.math.BigDecimal.valueOf(maxPrice) : null);
+        request.setMinPrice(minPrice);
+        request.setMaxPrice(maxPrice);
         request.setMinRating(minRating);
         request.setFreeOnly(freeOnly);
         request.setPage(page);
         request.setSize(size);
         request.setSortBy(sortBy);
 
+        return ResponseEntity.ok(ApiResponse.success(searchService.search(request), "Search completed"));
+    }
+
+    @Operation(summary = "Rebuild Elasticsearch index from all published PostgreSQL courses (admin only)")
+    @PostMapping("/reindex")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> reindexCourses() {
+        int indexed = searchService.reindexAllPublishedCourses();
         return ResponseEntity.ok(
-                ApiResponse.success(
-                        searchService.search(request),
-                        "Search completed"
-                )
-        );
+                ApiResponse.success(Map.of("indexedCourses", indexed), "Search index rebuilt successfully"));
     }
 }
