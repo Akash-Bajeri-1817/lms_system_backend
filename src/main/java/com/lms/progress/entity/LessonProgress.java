@@ -4,23 +4,21 @@ import com.lms.course.entity.Course;
 import com.lms.course.entity.Lesson;
 import com.lms.user.entity.User;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(of = "id")
+@ToString(exclude = {"student", "lesson", "course"})
 @Entity
 @Table(
         name = "lesson_progress",
-        uniqueConstraints = @UniqueConstraint(
-                columnNames = {"student_id", "lesson_id"}
-        )
+        uniqueConstraints = @UniqueConstraint(columnNames = {"student_id", "lesson_id"})
 )
 public class LessonProgress {
 

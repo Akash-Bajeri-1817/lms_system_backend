@@ -1,0 +1,573 @@
+{
+  "info": {
+    "name": "LMS Backend - Module 7 (Progress & Certificates)",
+    "_postman_id": "lms-module-7-progress-certificates",
+    "description": "End-to-end verification for lesson progress monotonicity, active enrollment guards, combined lesson + quiz completion gate for certificate auto-issuance, public verification, owner/admin PDF download authorization, and completed course drop protection. Set Collection Variable adminPassword (from .env ADMIN_PASSWORD) and Save before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "adminEmail", "value": "admin@lms.local", "type": "string" },
+    { "key": "adminPassword", "value": "PASTE_ADMIN_PASSWORD_FROM_DOTENV", "type": "string" },
+    { "key": "adminToken", "value": "", "type": "string" },
+    { "key": "student1Email", "value": "", "type": "string" },
+    { "key": "student1Token", "value": "", "type": "string" },
+    { "key": "student2Email", "value": "", "type": "string" },
+    { "key": "student2Token", "value": "", "type": "string" },
+    { "key": "courseId", "value": "", "type": "string" },
+    { "key": "moduleId", "value": "", "type": "string" },
+    { "key": "lesson1Id", "value": "", "type": "string" },
+    { "key": "lesson2Id", "value": "", "type": "string" },
+    { "key": "quizId", "value": "", "type": "string" },
+    { "key": "q1Id", "value": "", "type": "string" },
+    { "key": "q1CorrectOptId", "value": "", "type": "string" },
+    { "key": "certificateNumber", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Login as Admin",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const pwd = pm.variables.get('adminPassword');",
+              "if (!pwd || pwd === 'PASTE_ADMIN_PASSWORD_FROM_DOTENV') {",
+              "  throw new Error('Set collection variable adminPassword to your .env ADMIN_PASSWORD (and Save) before running.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Admin token saved', function () {",
+              "  const token = pm.response.json().data.accessToken;",
+              "  pm.expect(token).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('adminToken', token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+      }
+    },
+    {
+      "name": "2. Register Primary Student",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('student1Email', 'prog_s1_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('student1Token', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Progress\",\n  \"lastName\": \"Graduate\",\n  \"email\": \"{{student1Email}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "3. Register Outsider Student",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('student2Email', 'prog_s2_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('student2Token', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Outside\",\n  \"lastName\": \"Viewer\",\n  \"email\": \"{{student2Email}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "4. Create Free Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('courseId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Spring Boot Certification Path\",\n  \"description\": \"Course verifying progress tracking and certificate issuance\",\n  \"price\": 0\n}" },
+        "url": { "raw": "{{baseUrl}}/api/courses", "host": ["{{baseUrl}}"], "path": ["api", "courses"] }
+      }
+    },
+    {
+      "name": "5. Publish Course",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/courses/{{courseId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "courses", "{{courseId}}", "publish"] }
+      }
+    },
+    {
+      "name": "6. Create Course Module",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('moduleId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Module 1: Core Concepts\",\n  \"description\": \"Lessons required for certification\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/modules/course/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "modules", "course", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "7. Create Lesson 1",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('lesson1Id', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Lesson 1: Dependency Injection\",\n  \"type\": \"VIDEO\",\n  \"duration\": 180,\n  \"free\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/api/modules/{{moduleId}}/lessons", "host": ["{{baseUrl}}"], "path": ["api", "modules", "{{moduleId}}", "lessons"] }
+      }
+    },
+    {
+      "name": "8. Create Lesson 2",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('lesson2Id', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Lesson 2: Flyway Migrations\",\n  \"type\": \"ARTICLE\",\n  \"duration\": 60,\n  \"free\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/api/modules/{{moduleId}}/lessons", "host": ["{{baseUrl}}"], "path": ["api", "modules", "{{moduleId}}", "lessons"] }
+      }
+    },
+    {
+      "name": "9. Create Course Final Quiz",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('quizId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Final Certification Exam\",\n  \"passingScore\": 50,\n  \"questions\": [\n    {\n      \"questionText\": \"Which tool manages schema migrations here?\",\n      \"marks\": 2,\n      \"options\": [\n        { \"optionText\": \"Flyway\", \"correct\": true },\n        { \"optionText\": \"Redis\", \"correct\": false }\n      ]\n    }\n  ]\n}"
+        },
+        "url": { "raw": "{{baseUrl}}/api/quizzes/course/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "course", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "10. Publish Final Quiz",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "publish"] }
+      }
+    },
+    {
+      "name": "11. Unenrolled Student Blocked on Progress Update (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"watchedSeconds\": 60,\n  \"completed\": true\n}" },
+        "url": { "raw": "{{baseUrl}}/api/progress/lessons/{{lesson1Id}}", "host": ["{{baseUrl}}"], "path": ["api", "progress", "lessons", "{{lesson1Id}}"] }
+      }
+    },
+    {
+      "name": "12. Enroll Primary Student in Course (201)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 201', function () { pm.response.to.have.status(201); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/enroll/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "enroll", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "13. Negative Watched Seconds Rejected (400)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 400', function () { pm.response.to.have.status(400); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"watchedSeconds\": -10,\n  \"completed\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/api/progress/lessons/{{lesson1Id}}", "host": ["{{baseUrl}}"], "path": ["api", "progress", "lessons", "{{lesson1Id}}"] }
+      }
+    },
+    {
+      "name": "14. Complete Lesson 1 (120s)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Lesson 1 marked completed at 120s', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.completed).to.eql(true);",
+              "  pm.expect(d.watchedSeconds).to.eql(120);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"watchedSeconds\": 120,\n  \"completed\": true\n}" },
+        "url": { "raw": "{{baseUrl}}/api/progress/lessons/{{lesson1Id}}", "host": ["{{baseUrl}}"], "path": ["api", "progress", "lessons", "{{lesson1Id}}"] }
+      }
+    },
+    {
+      "name": "15. Lesson 1 Preserves Max Watched Seconds & Completed Flag",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Max watchedSeconds (120) and completed=true preserved', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.completed).to.eql(true);",
+              "  pm.expect(d.watchedSeconds).to.eql(120);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"watchedSeconds\": 30,\n  \"completed\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/api/progress/lessons/{{lesson1Id}}", "host": ["{{baseUrl}}"], "path": ["api", "progress", "lessons", "{{lesson1Id}}"] }
+      }
+    },
+    {
+      "name": "16. Complete Lesson 2 (100% Lessons)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"watchedSeconds\": 60,\n  \"completed\": true\n}" },
+        "url": { "raw": "{{baseUrl}}/api/progress/lessons/{{lesson2Id}}", "host": ["{{baseUrl}}"], "path": ["api", "progress", "lessons", "{{lesson2Id}}"] }
+      }
+    },
+    {
+      "name": "17. Course Progress Shows Quiz Gate Pending (No Certificate Yet)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('100% lessons done, awaiting quiz pass for certificate', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.progressPercentage).to.eql(100);",
+              "  pm.expect(d.allQuizzesPassed).to.eql(false);",
+              "  pm.expect(d.courseCompleted).to.eql(false);",
+              "  pm.expect(d.certificate).to.eql(null);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/progress/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "progress", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "18. Take Final Quiz (Get Question & Correct Option ID)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "const q = pm.response.json().data.questions[0];",
+              "pm.collectionVariables.set('q1Id', q.id);",
+              "pm.collectionVariables.set('q1CorrectOptId', q.options.find(o => o.optionText === 'Flyway').id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/take", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "take"] }
+      }
+    },
+    {
+      "name": "19. Pass Final Quiz (Triggers Auto Certificate)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Quiz passed', function () { pm.expect(pm.response.json().data.passed).to.eql(true); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"answers\": {\n    \"{{q1Id}}\": {{q1CorrectOptId}}\n  }\n}" },
+        "url": { "raw": "{{baseUrl}}/api/quizzes/{{quizId}}/submit", "host": ["{{baseUrl}}"], "path": ["api", "quizzes", "{{quizId}}", "submit"] }
+      }
+    },
+    {
+      "name": "20. Course Progress Shows Completed & Certificate Issued",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Course completed and certificate issued', function () {",
+              "  const d = pm.response.json().data;",
+              "  pm.expect(d.allQuizzesPassed).to.eql(true);",
+              "  pm.expect(d.courseCompleted).to.eql(true);",
+              "  pm.expect(d.certificate).to.not.eql(null);",
+              "  pm.expect(d.certificate.certificateNumber).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('certificateNumber', d.certificate.certificateNumber);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/progress/courses/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "progress", "courses", "{{courseId}}"] }
+      }
+    },
+    {
+      "name": "21. Get My Certificates (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Contains earned certificate', function () {",
+              "  const list = pm.response.json().data;",
+              "  pm.expect(list.some(c => c.certificateNumber === pm.collectionVariables.get('certificateNumber'))).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/progress/certificates", "host": ["{{baseUrl}}"], "path": ["api", "progress", "certificates"] }
+      }
+    },
+    {
+      "name": "22. Verify Certificate Publicly (No Auth)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Certificate number matches', function () {",
+              "  pm.expect(pm.response.json().data.certificateNumber).to.eql(pm.collectionVariables.get('certificateNumber'));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{baseUrl}}/api/progress/certificates/verify/{{certificateNumber}}", "host": ["{{baseUrl}}"], "path": ["api", "progress", "certificates", "verify", "{{certificateNumber}}"] }
+      }
+    },
+    {
+      "name": "23. Verify Invalid Certificate Returns 404",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 404', function () { pm.response.to.have.status(404); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{baseUrl}}/api/progress/certificates/verify/LMS-NON-EXISTENT", "host": ["{{baseUrl}}"], "path": ["api", "progress", "certificates", "verify", "LMS-NON-EXISTENT"] }
+      }
+    },
+    {
+      "name": "24. Other Student Blocked From Certificate PDF Download (403)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"] } }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student2Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/progress/certificates/{{certificateNumber}}/download", "host": ["{{baseUrl}}"], "path": ["api", "progress", "certificates", "{{certificateNumber}}", "download"] }
+      }
+    },
+    {
+      "name": "25. Owner Downloads Certificate PDF (Presigned RustFS URL)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Returns presigned RustFS PDF URL', function () {",
+              "  const url = pm.response.json().data.downloadUrl;",
+              "  pm.expect(url).to.include('http://localhost:9000/');",
+              "  pm.expect(url).to.include('.pdf');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/progress/certificates/{{certificateNumber}}/download", "host": ["{{baseUrl}}"], "path": ["api", "progress", "certificates", "{{certificateNumber}}", "download"] }
+      }
+    },
+    {
+      "name": "26. Completed Course Cannot Be Dropped (400)",
+      "event": [
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status code is 400', function () { pm.response.to.have.status(400); });"] } }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/enrollments/drop/{{courseId}}", "host": ["{{baseUrl}}"], "path": ["api", "enrollments", "drop", "{{courseId}}"] }
+      }
+    }
+  ]
+}
