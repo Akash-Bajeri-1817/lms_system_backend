@@ -162,7 +162,7 @@ public class SearchService {
                     .hasPrevious(request.getPage() > 0)
                     .build();
         } catch (IOException | ElasticsearchException e) {
-            log.error("Elasticsearch search failed: {}", e.getMessage());
+            log.error("Elasticsearch search failed: {}", e.getMessage(), e);
             throw new ExternalServiceException("Course search is temporarily unavailable", e);
         }
     }

@@ -2,6 +2,7 @@ package com.lms.search.service;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
+import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
@@ -22,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -130,5 +132,33 @@ class SearchServiceTest {
             CourseDocument d = it.next();
             return d.getAverageRating() == 4.9 && d.getTotalStudents() == 15;
         }));
+    }
+
+    @Test
+    void courseDocument_decodesRealElasticsearchHitWithClassAndDateOnlyPublishedAt() {
+        String rawSourceJson = """
+                {
+                  "_class": "com.lms.search.document.CourseDocument",
+                  "id": "2",
+                  "courseId": 2,
+                  "title": "HLS Video Streaming",
+                  "description": "Streaming course",
+                  "status": "PUBLISHED",
+                  "instructorName": "System Admin",
+                  "price": 0.0,
+                  "averageRating": 5.0,
+                  "totalStudents": 1,
+                  "publishedAt": "2026-12-13"
+                }
+                """;
+
+        JacksonJsonpMapper mapper = new JacksonJsonpMapper();
+        var parser = mapper.jsonProvider().createParser(new StringReader(rawSourceJson));
+        CourseDocument doc = mapper.deserialize(parser, CourseDocument.class);
+
+        assertThat(doc.getCourseId()).isEqualTo(2L);
+        assertThat(doc.getTitle()).isEqualTo("HLS Video Streaming");
+        assertThat(doc.getAverageRating()).isEqualTo(5.0);
+        assertThat(doc.getPublishedAt()).isEqualTo(java.time.LocalDateTime.of(2026, 12, 13, 0, 0));
     }
 }
