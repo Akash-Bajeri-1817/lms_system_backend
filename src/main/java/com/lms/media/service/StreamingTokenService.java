@@ -11,6 +11,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Date;
 import java.util.Objects;
 
@@ -27,6 +30,9 @@ public class StreamingTokenService {
 
     @Value("${application.security.jwt.secret-key}")
     private String secretKey;
+
+    @Value("${application.security.streaming.secret-key:}")
+    private String streamingSecretKey = "";
 
     public long getTokenExpiryMinutes() {
         return TOKEN_EXPIRY_MINUTES;
@@ -92,7 +98,16 @@ public class StreamingTokenService {
     }
 
     private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(secretKey);
-        return Keys.hmacShaKeyFor(keyBytes);
+        if (streamingSecretKey != null && !streamingSecretKey.isBlank()) {
+            byte[] keyBytes = Decoders.BASE64.decode(streamingSecretKey.trim());
+            return Keys.hmacShaKeyFor(keyBytes);
+        }
+        try {
+            byte[] derived = MessageDigest.getInstance("SHA-256")
+                    .digest((secretKey + ":lms-streaming-v1").getBytes(StandardCharsets.UTF_8));
+            return Keys.hmacShaKeyFor(derived);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable", ex);
+        }
     }
 }

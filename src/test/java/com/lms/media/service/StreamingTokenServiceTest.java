@@ -73,4 +73,19 @@ class StreamingTokenServiceTest {
         assertThatThrownBy(() -> streamingTokenService.validateStreamingToken("tampered.jwt.token"))
                 .isInstanceOf(UnauthorizedException.class);
     }
+
+    @Test
+    void validateStreamingToken_rejectsTokensSignedWithRawJwtSecretWhenUsingDerivedKey() {
+        String rawJwtSignedStreamingToken = Jwts.builder()
+                .subject("42")
+                .claim("lessonId", 99L)
+                .claim("type", "streaming")
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_SECRET)))
+                .compact();
+
+        assertThatThrownBy(() -> streamingTokenService.validateStreamingToken(rawJwtSignedStreamingToken))
+                .isInstanceOf(UnauthorizedException.class);
+    }
 }

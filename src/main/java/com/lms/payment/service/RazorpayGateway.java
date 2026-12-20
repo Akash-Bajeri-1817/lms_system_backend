@@ -3,6 +3,7 @@ package com.lms.payment.service;
 import com.lms.exception.BusinessValidationException;
 import com.lms.exception.ExternalServiceException;
 import com.razorpay.Order;
+import com.razorpay.Payment;
 import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
 import lombok.extern.slf4j.Slf4j;
@@ -17,10 +18,12 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
- * Encapsulates Razorpay Test/Live order creation and constant-time HMAC-SHA256 signature verification.
+ * Encapsulates Razorpay order creation, constant-time HMAC-SHA256 verification, webhooks, and order reconciliation.
  */
 @Slf4j
 @Component
@@ -31,6 +34,9 @@ public class RazorpayGateway {
 
     @Value("${razorpay.key-secret:}")
     private String keySecret;
+
+    @Value("${razorpay.webhook-secret:}")
+    private String webhookSecret = "";
 
     public String getKeyId() {
         ensureConfigured();
@@ -61,14 +67,50 @@ public class RazorpayGateway {
 
     public boolean verifyPaymentSignature(String orderId, String paymentId, String signature) {
         ensureConfigured();
+        return verifyHmacSha256(orderId + "|" + paymentId, keySecret, signature);
+    }
+
+    public boolean verifyWebhookSignature(String rawPayload, String signature) {
+        if (webhookSecret == null || webhookSecret.isBlank()) {
+            throw new BusinessValidationException(
+                    "Razorpay webhook secret is not configured. Set RAZORPAY_WEBHOOK_SECRET in .env"
+            );
+        }
+        return rawPayload != null && verifyHmacSha256(rawPayload, webhookSecret, signature);
+    }
+
+    public Optional<String> findCapturedPaymentIdForOrder(String orderId) {
+        ensureConfigured();
+        try {
+            RazorpayClient client = new RazorpayClient(keyId, keySecret);
+            List<Payment> payments = client.orders.fetchPayments(orderId);
+            if (payments == null) {
+                return Optional.empty();
+            }
+            for (Payment payment : payments) {
+                Object status = payment.get("status");
+                if (status != null && "captured".equalsIgnoreCase(status.toString())) {
+                    Object paymentId = payment.get("id");
+                    if (paymentId != null && !paymentId.toString().isBlank()) {
+                        return Optional.of(paymentId.toString());
+                    }
+                }
+            }
+            return Optional.empty();
+        } catch (RazorpayException e) {
+            log.error("Razorpay payment fetch failed for order {}: {}", orderId, e.getMessage());
+            throw new ExternalServiceException("Failed to fetch payment status from Razorpay", e);
+        }
+    }
+
+    private boolean verifyHmacSha256(String payload, String secret, String signature) {
         if (signature == null || signature.isBlank()) {
             return false;
         }
         try {
-            String payload = orderId + "|" + paymentId;
             Mac mac = Mac.getInstance("HmacSHA256");
             SecretKeySpec secretKeySpec = new SecretKeySpec(
-                    keySecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"
+                    secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"
             );
             mac.init(secretKeySpec);
             byte[] hash = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));

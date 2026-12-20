@@ -52,4 +52,23 @@ class RazorpayGatewayTest {
         assertThat(gateway.verifyPaymentSignature(orderId, paymentId, "tampered_sig")).isFalse();
         assertThat(gateway.verifyPaymentSignature(orderId, paymentId, "")).isFalse();
     }
+
+    @Test
+    void verifyWebhookSignature_validatesPayloadAgainstWebhookSecret() throws Exception {
+        String webhookSecret = "whsec_test_98765";
+        ReflectionTestUtils.setField(gateway, "webhookSecret", webhookSecret);
+
+        String body = "{\"event\":\"payment.captured\"}";
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String expectedSig = HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(gateway.verifyWebhookSignature(body, expectedSig)).isTrue();
+        assertThat(gateway.verifyWebhookSignature(body, "wrong")).isFalse();
+
+        ReflectionTestUtils.setField(gateway, "webhookSecret", "");
+        assertThatThrownBy(() -> gateway.verifyWebhookSignature(body, expectedSig))
+                .isInstanceOf(BusinessValidationException.class)
+                .hasMessageContaining("RAZORPAY_WEBHOOK_SECRET");
+    }
 }

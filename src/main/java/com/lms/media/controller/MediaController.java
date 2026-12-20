@@ -67,6 +67,16 @@ public class MediaController {
         ));
     }
 
+    @Operation(summary = "Get presigned thumbnail URL for a published course (public) or draft course (owner/admin)")
+    @GetMapping("/courses/{courseId}/thumbnail")
+    public ResponseEntity<ApiResponse<Map<String, String>>> getCourseThumbnail(@PathVariable Long courseId) {
+        String url = mediaService.getCourseThumbnailUrl(courseId);
+        return ResponseEntity.ok(ApiResponse.success(
+                Map.of("url", url),
+                "Thumbnail URL generated — expires in " + mediaService.getPresignedUrlExpiryMinutes() + " minutes"
+        ));
+    }
+
     @Operation(summary = "Get authorized short-lived access URL for a file key")
     @GetMapping("/access")
     @PreAuthorize("isAuthenticated()")

@@ -14,7 +14,6 @@ import com.lms.exception.ExternalServiceException;
 import com.lms.exception.ForbiddenOperationException;
 import com.lms.exception.ResourceNotFoundException;
 import com.lms.exception.UnauthorizedException;
-import com.lms.media.producer.VideoEventProducer;
 import com.lms.progress.entity.Certificate;
 import com.lms.progress.repository.CertificateRepository;
 import com.lms.user.entity.Role;
@@ -25,8 +24,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -98,7 +95,7 @@ public class MediaService {
 
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
-    private final VideoEventProducer videoEventProducer;
+    private final MediaMetadataService mediaMetadataService;
     private final CourseRepository courseRepository;
     private final LessonRepository lessonRepository;
     private final EnrollmentRepository enrollmentRepository;
@@ -113,6 +110,9 @@ public class MediaService {
     @Value("${aws.s3.presigned-url-expiry:10}")
     private int presignedUrlExpiry = 10;
 
+    @Value("${aws.s3.video-segment-expiry-minutes:120}")
+    private int videoSegmentExpiryMinutes = 120;
+
     @Value("${application.base-url:http://localhost:8080}")
     private String appBaseUrl = "http://localhost:8080";
 
@@ -120,65 +120,61 @@ public class MediaService {
         return presignedUrlExpiry;
     }
 
-    @Transactional
     public String uploadThumbnail(Long courseId, MultipartFile file) throws IOException {
         String contentType = validateFile(file, ALLOWED_IMAGE_TYPES, MAX_IMAGE_SIZE);
-        User currentUser = courseAccessHelper.getCurrentUser();
-        Course course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
-        courseAccessHelper.assertCanManageCourse(course, currentUser);
+        mediaMetadataService.authorizeThumbnailUpload(courseId);
 
         String key = "thumbnails/course-" + courseId + "/" + UUID.randomUUID() + EXTENSION_BY_MIME.get(contentType);
         uploadToS3(key, file, contentType);
 
-        String previousKey = course.getThumbnailUrl();
-        course.setThumbnailUrl(key);
-        courseRepository.save(course);
+        String previousKey;
+        try {
+            previousKey = mediaMetadataService.saveThumbnailKey(courseId, key);
+        } catch (RuntimeException ex) {
+            deleteFileSafely(key);
+            throw ex;
+        }
 
         if (previousKey != null && !previousKey.isBlank() && !previousKey.equals(key)) {
-            schedulePostCommit(() -> deleteFileSafely(previousKey));
+            deleteFileSafely(previousKey);
         }
         return key;
     }
 
-    @Transactional
     public String uploadVideo(Long lessonId, MultipartFile file) throws IOException {
         String contentType = validateFile(file, ALLOWED_VIDEO_TYPES, MAX_VIDEO_SIZE);
-        User currentUser = courseAccessHelper.getCurrentUser();
-        Lesson lesson = findLessonWithCourse(lessonId);
-        courseAccessHelper.assertCanManageCourse(lesson.getModule().getCourse(), currentUser);
+        mediaMetadataService.authorizeLessonMediaUpload(lessonId);
 
         String key = "videos/raw/lesson-" + lessonId + "/" + UUID.randomUUID() + EXTENSION_BY_MIME.get(contentType);
         uploadToS3(key, file, contentType);
 
-        lesson.setMediaStatus(MediaStatus.PROCESSING);
-        lessonRepository.save(lesson);
-
         String originalFilename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "video.mp4";
-        schedulePostCommit(() -> {
-            videoEventProducer.publishVideoUploaded(lessonId, key, originalFilename);
-            log.info("Video uploaded and transcoding event published for lesson: {}", lessonId);
-        });
+        try {
+            mediaMetadataService.markVideoProcessing(lessonId, key, originalFilename);
+        } catch (RuntimeException ex) {
+            deleteFileSafely(key);
+            throw ex;
+        }
         return key;
     }
 
-    @Transactional
     public String uploadAttachment(Long lessonId, MultipartFile file) throws IOException {
         String contentType = validateFile(file, ALLOWED_DOCUMENT_TYPES, MAX_DOC_SIZE);
-        User currentUser = courseAccessHelper.getCurrentUser();
-        Lesson lesson = findLessonWithCourse(lessonId);
-        courseAccessHelper.assertCanManageCourse(lesson.getModule().getCourse(), currentUser);
+        mediaMetadataService.authorizeLessonMediaUpload(lessonId);
 
         String key = "attachments/lesson-" + lessonId + "/" + UUID.randomUUID() + EXTENSION_BY_MIME.get(contentType);
         uploadToS3(key, file, contentType);
 
-        String previousKey = lesson.getContentUrl();
-        lesson.setContentUrl(key);
-        lesson.setMediaStatus(MediaStatus.READY);
-        lessonRepository.save(lesson);
+        String previousKey;
+        try {
+            previousKey = mediaMetadataService.saveAttachmentKey(lessonId, key);
+        } catch (RuntimeException ex) {
+            deleteFileSafely(key);
+            throw ex;
+        }
 
         if (previousKey != null && previousKey.startsWith("attachments/") && !previousKey.equals(key)) {
-            schedulePostCommit(() -> deleteFileSafely(previousKey));
+            deleteFileSafely(previousKey);
         }
         return key;
     }
@@ -199,6 +195,25 @@ public class MediaService {
         } catch (SdkException ex) {
             throw new ExternalServiceException("Failed to upload certificate PDF to storage", ex);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public String getCourseThumbnailUrl(Long courseId) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+        if (course.getStatus() != CourseStatus.PUBLISHED) {
+            User currentUser = courseAccessHelper.getCurrentUserOptional()
+                    .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+            courseAccessHelper.assertCanManageCourse(course, currentUser);
+        }
+        String thumbnailKey = course.getThumbnailUrl();
+        if (thumbnailKey == null || thumbnailKey.isBlank()) {
+            throw new ResourceNotFoundException("Thumbnail not found");
+        }
+        if (thumbnailKey.startsWith("http://") || thumbnailKey.startsWith("https://")) {
+            return thumbnailKey;
+        }
+        return generatePresignedUrl(normalizeAndValidateFileKey(thumbnailKey));
     }
 
     @Transactional(readOnly = true)
@@ -372,7 +387,8 @@ public class MediaService {
                     throw new BusinessValidationException("Invalid segment reference in HLS playlist");
                 }
                 String segmentKey = "videos/hls/lesson-" + lessonId + "/" + variant + "/" + trimmed;
-                rewritten.append(generatePresignedUrl(segmentKey)).append("\n");
+                rewritten.append(generatePresignedUrl(segmentKey, Duration.ofMinutes(videoSegmentExpiryMinutes)))
+                        .append("\n");
             } else {
                 rewritten.append(line).append("\n");
             }
@@ -381,9 +397,13 @@ public class MediaService {
     }
 
     public String generatePresignedUrl(String fileKey) {
+        return generatePresignedUrl(fileKey, Duration.ofMinutes(presignedUrlExpiry));
+    }
+
+    public String generatePresignedUrl(String fileKey, Duration duration) {
         try {
             GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
-                    .signatureDuration(Duration.ofMinutes(presignedUrlExpiry))
+                    .signatureDuration(duration)
                     .getObjectRequest(GetObjectRequest.builder()
                             .bucket(bucketName)
                             .key(fileKey)
@@ -391,7 +411,7 @@ public class MediaService {
                     .build();
 
             String url = s3Presigner.presignGetObject(presignRequest).url().toString();
-            log.debug("Generated presigned URL for: {}", fileKey);
+            log.debug("Generated presigned URL for {} (ttl={})", fileKey, duration);
             return url;
         } catch (SdkException ex) {
             throw new ExternalServiceException("Failed to generate media access URL", ex);
@@ -490,7 +510,7 @@ public class MediaService {
         }
     }
 
-    private String validateFile(MultipartFile file, Set<String> allowedTypes, long maxSize) {
+    private String validateFile(MultipartFile file, Set<String> allowedTypes, long maxSize) throws IOException {
         if (file == null || file.isEmpty()) {
             throw new BusinessValidationException("File must not be empty");
         }
@@ -503,6 +523,7 @@ public class MediaService {
                     "File too large. Maximum allowed size: " + (maxSize / (1024 * 1024)) + "MB"
             );
         }
+        FileSignatureValidator.validateMagicBytes(file, normalizedType);
         return normalizedType;
     }
 
@@ -545,19 +566,6 @@ public class MediaService {
             deleteFile(key);
         } catch (Exception ex) {
             log.warn("Best-effort deletion failed for stale S3 object {}: {}", key, ex.getMessage());
-        }
-    }
-
-    private void schedulePostCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    task.run();
-                }
-            });
-        } else {
-            task.run();
         }
     }
 }

@@ -99,7 +99,7 @@ public class InstructorApplicationService {
 
     @Transactional(readOnly = true)
     public PageResponse<ApplicationResponse> getApplications(ApplicationStatus status, int page, int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("appliedAt").descending());
+        Pageable pageable = PageResponse.pageRequest(page, size, Sort.by("appliedAt").descending());
         Page<InstructorApplication> result = status != null
                 ? applicationRepository.findByStatus(status, pageable)
                 : applicationRepository.findAll(pageable);
