@@ -1,5 +1,6 @@
 package com.lms.media.service;
 
+import com.lms.exception.ExternalServiceException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Transcodes raw uploaded lesson videos into multi-bitrate watermarked HLS variants using FFmpeg.
@@ -46,6 +48,9 @@ public class TranscodingService {
 
     @Value("${aws.s3.bucket-name}")
     private String bucketName;
+
+    @Value("${media.transcoding.timeout-minutes:15}")
+    private long transcodingTimeoutMinutes = 15L;
 
     public List<String> transcodeVideo(Long lessonId, String rawVideoKey) {
         Path tempDir = null;
@@ -91,7 +96,10 @@ public class TranscodingService {
             return transcodedKeys;
         } catch (Exception e) {
             log.error("Transcoding failed for lesson {}: {}", lessonId, e.getMessage());
-            throw new RuntimeException("Transcoding failed: " + e.getMessage(), e);
+            if (e instanceof ExternalServiceException externalEx) {
+                throw externalEx;
+            }
+            throw new ExternalServiceException("Transcoding failed: " + e.getMessage(), e);
         } finally {
             if (tempDir != null) {
                 cleanupTempDir(tempDir);
@@ -113,7 +121,14 @@ public class TranscodingService {
             }
         }
 
-        int exitCode = process.waitFor();
+        boolean finished = process.waitFor(transcodingTimeoutMinutes, TimeUnit.MINUTES);
+        if (!finished) {
+            process.destroyForcibly();
+            throw new ExternalServiceException(
+                    "FFmpeg transcoding timed out after " + transcodingTimeoutMinutes + " minutes");
+        }
+
+        int exitCode = process.exitValue();
         if (exitCode == 0) {
             log.info("FFmpeg succeeded for {}x{}", variant.width(), variant.height());
         } else {

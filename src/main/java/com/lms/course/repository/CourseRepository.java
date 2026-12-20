@@ -28,4 +28,6 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
     Optional<Course> findBySlug(String slug);
 
     boolean existsBySlug(String slug);
+
+    long countByStatus(CourseStatus status);
 }

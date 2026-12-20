@@ -12,11 +12,11 @@ class GlobalExceptionHandlerFallbackTest {
     private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
 
     @Test
-    void untypedRuntimeException_isMappedTo400() {
-        var response = handler.handleLegacyRuntime(new RuntimeException("Course not found"));
+    void untypedRuntimeException_isMappedTo500WithoutLeakingInternalMessage() {
+        var response = handler.handleUnexpected(new RuntimeException("sensitive internal stack detail"));
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getBody().getMessage()).isEqualTo("Course not found");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody().getMessage()).isEqualTo("An unexpected internal error occurred");
     }
 
     @Test

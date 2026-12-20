@@ -157,22 +157,6 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("Endpoint or resource not found"));
     }
 
-    /**
-     * TRANSITIONAL: modules not yet migrated still throw plain RuntimeException (about 75 places).
-     * Keeps the old 400 behaviour instead of a 500. Delete this handler once
-     * `grep -rn "new RuntimeException" src/main` returns nothing.
-     */
-    @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<ApiResponse<Void>> handleLegacyRuntime(RuntimeException ex) {
-        if (ex.getClass() != RuntimeException.class) {
-            return handleUnexpected(ex);
-        }
-        log.warn("Untyped RuntimeException: {}", ex.getMessage());
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(ApiResponse.error(ex.getMessage()));
-    }
-
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception ex) {
         log.error("Unhandled exception", ex);

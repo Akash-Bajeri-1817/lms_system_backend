@@ -1,5 +1,6 @@
 package com.lms.review.service;
 
+import com.lms.admin.service.AdminAuditService;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
@@ -44,6 +45,7 @@ public class ReviewService {
     private final EnrollmentRepository enrollmentRepository;
     private final CourseAccessHelper courseAccessHelper;
     private final SearchService searchService;
+    private final AdminAuditService adminAuditService;
 
     @Transactional
     public ReviewResponse createReview(Long courseId, ReviewRequest request) {
@@ -108,6 +110,13 @@ public class ReviewService {
         Long courseId = review.getCourse().getId();
 
         reviewRepository.delete(review);
+        adminAuditService.record(
+                courseAccessHelper.getCurrentUser(),
+                "REVIEW_DELETED_BY_ADMIN",
+                "REVIEW",
+                reviewId,
+                "Deleted review on courseId=" + courseId
+        );
         schedulePostCommit(() -> safeSyncCourseRating(courseId));
         log.info("Review {} deleted by admin moderation for course {}", reviewId, courseId);
     }

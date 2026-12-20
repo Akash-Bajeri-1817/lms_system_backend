@@ -31,6 +31,8 @@ management:
 
 application:
   security:
+    rate-limit:
+      enabled: false
     jwt:
       secret-key: dGVzdEp3dFNlY3JldEtleUZvclVuaXRBbmRJbnRlZ3JhdGlvbjMyQnl0ZXM=
 
