@@ -1,5 +1,6 @@
 package com.lms.review.service;
 
+import com.lms.admin.service.AdminAuditService;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
@@ -41,6 +42,7 @@ class ReviewServiceTest {
     @Mock private EnrollmentRepository enrollmentRepository;
     @Mock private CourseAccessHelper courseAccessHelper;
     @Mock private SearchService searchService;
+    @Mock private AdminAuditService adminAuditService;
 
     @InjectMocks
     private ReviewService reviewService;

@@ -1,5 +1,6 @@
 package com.lms.instructor.service;
 
+import com.lms.admin.service.AdminAuditService;
 import com.lms.exception.BusinessValidationException;
 import com.lms.exception.ConflictException;
 import com.lms.exception.ResourceNotFoundException;
@@ -39,6 +40,7 @@ class InstructorApplicationServiceTest {
     @Mock private InstructorApplicationRepository applicationRepository;
     @Mock private UserRepository userRepository;
     @Mock private EmailService emailService;
+    @Mock private AdminAuditService adminAuditService;
 
     private InstructorApplicationService service;
     private User student;
@@ -50,7 +52,8 @@ class InstructorApplicationServiceTest {
                 applicationRepository,
                 userRepository,
                 emailService,
-                new EmailTemplateService()
+                new EmailTemplateService(),
+                adminAuditService
         );
         student = User.builder().id(10L).email("student@lms.com").firstName("Riya").lastName("Kapoor").role(Role.STUDENT).enabled(true).build();
         admin = User.builder().id(1L).email("admin@lms.com").firstName("Super").lastName("Admin").role(Role.ADMIN).enabled(true).build();
