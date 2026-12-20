@@ -59,6 +59,8 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: "com.lms.*"
+        max.poll.interval.ms: ${KAFKA_MAX_POLL_INTERVAL_MS:1200000}
+        max.poll.records: 1
 
 server:
   port: ${SERVER_PORT:8080}
@@ -89,7 +91,11 @@ application:
     rate-limit:
       enabled: ${AUTH_RATE_LIMIT_ENABLED:true}
       max-requests: ${AUTH_RATE_LIMIT_MAX_REQUESTS:20}
+      account-max-requests: ${AUTH_RATE_LIMIT_ACCOUNT_MAX_REQUESTS:10}
       window-seconds: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:60}
+      trust-forwarded-headers: ${AUTH_RATE_LIMIT_TRUST_FORWARDED_HEADERS:false}
+    streaming:
+      secret-key: ${STREAMING_SECRET_KEY:}
     jwt:
       secret-key: ${JWT_SECRET_KEY}
       access-token-expiration: ${JWT_ACCESS_EXPIRATION_MS:900000}
@@ -108,6 +114,7 @@ springdoc:
 razorpay:
   key-id: ${RAZORPAY_KEY_ID:}
   key-secret: ${RAZORPAY_KEY_SECRET:}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
   currency: ${RAZORPAY_CURRENCY:INR}
 
 aws:
@@ -118,6 +125,7 @@ aws:
     access-key: ${AWS_S3_ACCESS_KEY}
     secret-key: ${AWS_S3_SECRET_KEY}
     presigned-url-expiry: ${AWS_S3_PRESIGNED_EXPIRY_MINUTES:10}
+    video-segment-expiry-minutes: ${AWS_S3_VIDEO_SEGMENT_EXPIRY_MINUTES:120}
     auto-create-bucket: ${AWS_S3_AUTO_CREATE_BUCKET:false}
 
 media:

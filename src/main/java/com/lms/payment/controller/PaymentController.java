@@ -46,6 +46,24 @@ public class PaymentController {
         );
     }
 
+    @Operation(summary = "Reconcile a pending Razorpay order against Razorpay Orders API")
+    @PostMapping("/orders/{orderId}/reconcile")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<PaymentResponse>> reconcileOrder(@PathVariable String orderId) {
+        return ResponseEntity.ok(
+                ApiResponse.success(paymentService.reconcileOrder(orderId), "Order status reconciled")
+        );
+    }
+
+    @Operation(summary = "Process signed Razorpay webhook notifications")
+    @PostMapping("/webhook")
+    public ResponseEntity<ApiResponse<Void>> handleWebhook(
+            @RequestBody String rawPayload,
+            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signature) {
+        paymentService.handleWebhook(rawPayload, signature);
+        return ResponseEntity.ok(ApiResponse.success(null, "Webhook processed"));
+    }
+
     @Operation(summary = "Get current student's paginated payment history")
     @GetMapping("/my")
     @PreAuthorize("hasRole('STUDENT')")

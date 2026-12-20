@@ -1,5 +1,6 @@
 package com.lms.media.consumer;
 
+import com.lms.course.entity.Lesson;
 import com.lms.course.entity.MediaStatus;
 import com.lms.course.repository.LessonRepository;
 import com.lms.media.event.VideoUploadedEvent;
@@ -11,9 +12,10 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Consumes uploaded video events, triggers HLS transcoding, and updates lesson media status.
+ * Consumes uploaded video events, triggers HLS transcoding with an idempotency guard, and updates lesson media status.
  */
 @Slf4j
 @Component
@@ -26,10 +28,26 @@ public class VideoTranscodingConsumer {
 
     @KafkaListener(
             topics = VideoEventProducer.TOPIC,
-            groupId = "${spring.kafka.consumer.group-id:lms-transcoding-group}"
+            groupId = "${spring.kafka.consumer.group-id:lms-transcoding-group}",
+            concurrency = "${spring.kafka.listener.concurrency:1}"
     )
     public void handleVideoUploaded(VideoUploadedEvent event) {
         log.info("Received {} event for lesson: {}", VideoEventProducer.TOPIC, event.getLessonId());
+
+        Optional<Lesson> lessonOpt = lessonRepository.findById(event.getLessonId());
+        if (lessonOpt.isEmpty()) {
+            log.warn("Skipping transcoding event — lesson {} no longer exists", event.getLessonId());
+            return;
+        }
+
+        Lesson existing = lessonOpt.get();
+        if (existing.getMediaStatus() == MediaStatus.READY
+                && existing.getContentUrl() != null
+                && existing.getContentUrl().endsWith(".m3u8")) {
+            log.info("Skipping duplicate transcoding event — lesson {} is already READY ({})",
+                    event.getLessonId(), existing.getContentUrl());
+            return;
+        }
 
         try {
             List<String> transcodedKeys = transcodingService.transcodeVideo(

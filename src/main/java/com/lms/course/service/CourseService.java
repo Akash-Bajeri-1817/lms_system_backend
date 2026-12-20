@@ -18,7 +18,6 @@ import com.lms.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -123,7 +122,7 @@ public class CourseService {
 
     @Transactional(readOnly = true)
     public PageResponse<CourseResponse> getPublishedCourses(int page, int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        Pageable pageable = PageResponse.pageRequest(page, size, Sort.by("createdAt").descending());
         Page<CourseResponse> result = courseRepository
                 .findByStatus(CourseStatus.PUBLISHED, pageable)
                 .map(this::mapToResponse);
@@ -132,7 +131,7 @@ public class CourseService {
 
     @Transactional(readOnly = true)
     public PageResponse<CourseResponse> getAllCourses(int page, int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        Pageable pageable = PageResponse.pageRequest(page, size, Sort.by("createdAt").descending());
         Page<CourseResponse> result = courseRepository.findAll(pageable)
                 .map(this::mapToResponse);
         return PageResponse.from(result);
@@ -141,7 +140,7 @@ public class CourseService {
     @Transactional(readOnly = true)
     public PageResponse<CourseResponse> getMyCourses(CourseStatus status, int page, int size) {
         User currentUser = accessHelper.getCurrentUser();
-        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        Pageable pageable = PageResponse.pageRequest(page, size, Sort.by("createdAt").descending());
 
         Page<Course> coursePage = status != null
                 ? courseRepository.findByInstructorIdAndStatus(currentUser.getId(), status, pageable)

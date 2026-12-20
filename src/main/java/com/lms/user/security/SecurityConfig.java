@@ -55,11 +55,13 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/courses/my").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/courses/published", "/api/courses/slug/**", "/api/courses/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/modules/course/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/reviews/courses/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/progress/certificates/verify/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/media/courses/*/thumbnail").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/media/lessons/*/hls/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/search/**").permitAll()
                         .requestMatchers(
@@ -100,7 +102,7 @@ public class SecurityConfig {
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With"));
         configuration.setExposedHeaders(List.of("Authorization"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

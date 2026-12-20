@@ -107,7 +107,7 @@ public class EnrollmentService {
     @Transactional(readOnly = true)
     public PageResponse<EnrollmentResponse> getMyEnrollments(int page, int size) {
         User student = courseAccessHelper.getCurrentUser();
-        Pageable pageable = PageRequest.of(page, size, Sort.by("enrolledAt").descending());
+        Pageable pageable = PageResponse.pageRequest(page, size, Sort.by("enrolledAt").descending());
         Page<EnrollmentResponse> result = enrollmentRepository
                 .findByStudentId(student.getId(), pageable)
                 .map(this::mapToResponse);
@@ -137,7 +137,7 @@ public class EnrollmentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
         courseAccessHelper.assertCanManageCourse(course, currentUser);
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by("enrolledAt").descending());
+        Pageable pageable = PageResponse.pageRequest(page, size, Sort.by("enrolledAt").descending());
         return PageResponse.from(
                 enrollmentRepository.findByCourseId(courseId, pageable).map(this::mapToResponse)
         );
