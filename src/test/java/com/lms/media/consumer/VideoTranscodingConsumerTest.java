@@ -69,4 +69,25 @@ class VideoTranscodingConsumerTest {
         verify(lessonRepository).save(lesson);
         verify(videoEventProducer).publishTranscodingFailed(event, "FFmpeg crashed");
     }
+
+    @Test
+    void handleVideoUploaded_skipsAlreadyReadyLesson() {
+        Lesson readyLesson = Lesson.builder()
+                .id(8L)
+                .mediaStatus(MediaStatus.READY)
+                .contentUrl("videos/hls/lesson-8/master.m3u8")
+                .build();
+        VideoUploadedEvent event = VideoUploadedEvent.builder()
+                .lessonId(8L)
+                .rawVideoKey("videos/raw/lesson-8/raw.mp4")
+                .originalFileName("intro.mp4")
+                .build();
+
+        when(lessonRepository.findById(8L)).thenReturn(Optional.of(readyLesson));
+
+        consumer.handleVideoUploaded(event);
+
+        verifyNoInteractions(transcodingService);
+        verify(lessonRepository, never()).save(any());
+    }
 }

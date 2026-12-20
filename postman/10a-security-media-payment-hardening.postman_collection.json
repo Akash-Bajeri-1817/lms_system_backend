@@ -1,0 +1,316 @@
+{
+  "info": {
+    "name": "LMS Backend - Module 10A (Security, Media & Payment Hardening)",
+    "_postman_id": "lms-module-10a-hardening",
+    "description": "End-to-end verification for Module 10A: global pagination cap (size <= 50), public thumbnail access route for published courses vs draft restriction, Razorpay webhook signature validation, and order reconciliation endpoint authorization. Set Collection Variable adminPassword (from .env ADMIN_PASSWORD) and Save before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "adminEmail", "value": "admin@lms.local", "type": "string" },
+    { "key": "adminPassword", "value": "PASTE_ADMIN_PASSWORD_FROM_DOTENV", "type": "string" },
+    { "key": "adminToken", "value": "", "type": "string" },
+    { "key": "student1Email", "value": "", "type": "string" },
+    { "key": "student1Token", "value": "", "type": "string" },
+    { "key": "student2Email", "value": "", "type": "string" },
+    { "key": "student2Token", "value": "", "type": "string" },
+    { "key": "courseId", "value": "", "type": "string" },
+    { "key": "razorpayOrderId", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Login as Admin",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const pwd = pm.variables.get('adminPassword');",
+              "if (!pwd || pwd === 'PASTE_ADMIN_PASSWORD_FROM_DOTENV') {",
+              "  throw new Error('Set collection variable adminPassword to your .env ADMIN_PASSWORD (and Save) before running.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Admin token saved', function () {",
+              "  const token = pm.response.json().data.accessToken;",
+              "  pm.expect(token).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('adminToken', token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+      }
+    },
+    {
+      "name": "2. Register Primary Student",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('student1Email', 'mod10a_s1_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('student1Token', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Hardening\",\n  \"lastName\": \"StudentOne\",\n  \"email\": \"{{student1Email}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "3. Register Secondary Student",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('student2Email', 'mod10a_s2_' + Date.now() + '@lms.local');"] }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('student2Token', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Hardening\",\n  \"lastName\": \"StudentTwo\",\n  \"email\": \"{{student2Email}}\",\n  \"password\": \"Password123!\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+      }
+    },
+    {
+      "name": "4. Pagination Size Capped At 50 (GET /api/courses/published?size=500)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Page size clamped at <= 50', function () {",
+              "  const pageSize = pm.response.json().data.pageSize;",
+              "  pm.expect(pageSize).to.be.at.most(50);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/courses/published?page=0&size=500",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "courses", "published"],
+          "query": [
+            { "key": "page", "value": "0" },
+            { "key": "size", "value": "500" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Create Paid Draft Course (Admin)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.collectionVariables.set('courseId', String(pm.response.json().data.id));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Module 10A Hardening Course\",\n  \"description\": \"Paid course for security and payment hardening verification\",\n  \"price\": 499.00\n}" },
+        "url": { "raw": "{{baseUrl}}/api/courses", "host": ["{{baseUrl}}"], "path": ["api", "courses"] }
+      }
+    },
+    {
+      "name": "6. Public Thumbnail Endpoint Hides Draft Course Without Auth (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Draft course thumbnail hidden from anonymous user (404)', function () { pm.response.to.have.status(404); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{baseUrl}}/api/media/courses/{{courseId}}/thumbnail", "host": ["{{baseUrl}}"], "path": ["api", "media", "courses", "{{courseId}}", "thumbnail"] }
+      }
+    },
+    {
+      "name": "7. Publish Course (Admin)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": { "raw": "{{baseUrl}}/api/courses/{{courseId}}/publish", "host": ["{{baseUrl}}"], "path": ["api", "courses", "{{courseId}}", "publish"] }
+      }
+    },
+    {
+      "name": "8. Public Thumbnail Endpoint Accessible Without Auth On Published Course",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Published course thumbnail route is public (404 Thumbnail not found rather than 401/403)', function () {",
+              "  pm.response.to.have.status(404);",
+              "  pm.expect(pm.response.json().message).to.include('Thumbnail not found');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{baseUrl}}/api/media/courses/{{courseId}}/thumbnail", "host": ["{{baseUrl}}"], "path": ["api", "media", "courses", "{{courseId}}", "thumbnail"] }
+      }
+    },
+    {
+      "name": "9. Create Razorpay Order (Student 1)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Order ID saved', function () {",
+              "  const orderId = pm.response.json().data.razorpayOrderId;",
+              "  pm.expect(orderId).to.be.a('string').and.not.empty;",
+              "  pm.collectionVariables.set('razorpayOrderId', orderId);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{student1Token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"courseId\": {{courseId}}\n}" },
+        "url": { "raw": "{{baseUrl}}/api/payments/create-order", "host": ["{{baseUrl}}"], "path": ["api", "payments", "create-order"] }
+      }
+    },
+    {
+      "name": "10. Reconcile Pending Order Returns 200 PENDING (Student 1)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Status remains PENDING when unpaid at Razorpay', function () {",
+              "  pm.expect(pm.response.json().data.status).to.eql('PENDING');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student1Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/payments/orders/{{razorpayOrderId}}/reconcile", "host": ["{{baseUrl}}"], "path": ["api", "payments", "orders", "{{razorpayOrderId}}", "reconcile"] }
+      }
+    },
+    {
+      "name": "11. Other Student Blocked From Reconciling Order (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 403', function () { pm.response.to.have.status(403); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{student2Token}}" }],
+        "url": { "raw": "{{baseUrl}}/api/payments/orders/{{razorpayOrderId}}/reconcile", "host": ["{{baseUrl}}"], "path": ["api", "payments", "orders", "{{razorpayOrderId}}", "reconcile"] }
+      }
+    },
+    {
+      "name": "12. Public Webhook Rejects Invalid Or Unconfigured Signature (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Public webhook endpoint rejects bad signature with 400 (not 401)', function () {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.json().success).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Razorpay-Signature", "value": "tampered_webhook_signature" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"event\": \"payment.captured\",\n  \"payload\": { \"payment\": { \"entity\": { \"id\": \"pay_1\", \"order_id\": \"{{razorpayOrderId}}\", \"amount\": 49900 } } }\n}" },
+        "url": { "raw": "{{baseUrl}}/api/payments/webhook", "host": ["{{baseUrl}}"], "path": ["api", "payments", "webhook"] }
+      }
+    }
+  ]
+}

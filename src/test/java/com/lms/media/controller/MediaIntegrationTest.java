@@ -205,7 +205,10 @@ class MediaIntegrationTest {
 
     @Test
     void uploadsEnforceOwnershipAndPersistKeysAndStatus() throws Exception {
-        MockMultipartFile image = new MockMultipartFile("file", "thumb.png", "image/png", "img".getBytes());
+        byte[] pngHeader = new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00};
+        byte[] mp4Header = new byte[]{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'};
+
+        MockMultipartFile image = new MockMultipartFile("file", "thumb.png", "image/png", pngHeader);
 
         mockMvc.perform(multipart("/api/media/courses/" + course.getId() + "/thumbnail")
                         .file(image)
@@ -218,6 +221,11 @@ class MediaIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.fileKey").value(containsString("thumbnails/course-" + course.getId())));
 
+        // Public visitors can fetch thumbnail presigned URL for PUBLISHED course without login
+        mockMvc.perform(get("/api/media/courses/" + course.getId() + "/thumbnail"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.url").value("http://localhost:9000/signed-object"));
+
         Course updated = courseRepository.findById(course.getId()).orElseThrow();
         assertThat(updated.getThumbnailUrl()).startsWith("thumbnails/course-" + course.getId());
 
@@ -227,7 +235,13 @@ class MediaIntegrationTest {
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isBadRequest());
 
-        MockMultipartFile video = new MockMultipartFile("file", "clip.mp4", "video/mp4", "mp4".getBytes());
+        MockMultipartFile spoofedVideo = new MockMultipartFile("file", "fake.mp4", "video/mp4", "not-an-mp4".getBytes());
+        mockMvc.perform(multipart("/api/media/lessons/" + paidVideoLesson.getId() + "/video")
+                        .file(spoofedVideo)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isBadRequest());
+
+        MockMultipartFile video = new MockMultipartFile("file", "clip.mp4", "video/mp4", mp4Header);
         mockMvc.perform(multipart("/api/media/lessons/" + paidVideoLesson.getId() + "/video")
                         .file(video)
                         .header("Authorization", "Bearer " + ownerToken))

@@ -239,4 +239,63 @@ class PaymentServiceTest {
         verify(razorpayGateway, never()).verifyPaymentSignature(any(), any(), any());
         verify(enrollmentService).activatePaidEnrollment(student, paidCourse);
     }
+
+    @Test
+    void handleWebhook_paymentCaptured_unlocksEnrollmentAndRejectsInvalidSignature() {
+        Payment payment = Payment.builder()
+                .id(1L).student(student).course(paidCourse)
+                .razorpayOrderId("order_wh_1")
+                .amount(BigDecimal.valueOf(999)).currency("INR")
+                .status(PaymentStatus.PENDING).build();
+
+        String payload = """
+                {
+                  "event": "payment.captured",
+                  "payload": {
+                    "payment": {
+                      "entity": {
+                        "id": "pay_wh_999",
+                        "order_id": "order_wh_1",
+                        "amount": 99900
+                      }
+                    }
+                  }
+                }
+                """;
+
+        when(razorpayGateway.verifyWebhookSignature(payload, "bad_wh_sig")).thenReturn(false);
+        assertThatThrownBy(() -> paymentService.handleWebhook(payload, "bad_wh_sig"))
+                .isInstanceOf(BusinessValidationException.class);
+
+        when(razorpayGateway.verifyWebhookSignature(payload, "good_wh_sig")).thenReturn(true);
+        when(paymentRepository.findByRazorpayOrderId("order_wh_1")).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(payment)).thenReturn(payment);
+
+        paymentService.handleWebhook(payload, "good_wh_sig");
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+        assertThat(payment.getRazorpayPaymentId()).isEqualTo("pay_wh_999");
+        verify(enrollmentService).activatePaidEnrollment(student, paidCourse);
+        verify(emailService).sendEmail(eq("student@lms.com"), anyString(), anyString());
+    }
+
+    @Test
+    void reconcileOrder_whenCapturedAtGateway_unlocksEnrollment() {
+        authenticateAs(student);
+        Payment payment = Payment.builder()
+                .id(1L).student(student).course(paidCourse)
+                .razorpayOrderId("order_rec_1")
+                .amount(BigDecimal.valueOf(999)).currency("INR")
+                .status(PaymentStatus.PENDING).build();
+
+        when(paymentRepository.findByRazorpayOrderId("order_rec_1")).thenReturn(Optional.of(payment));
+        when(razorpayGateway.findCapturedPaymentIdForOrder("order_rec_1")).thenReturn(Optional.of("pay_cap_77"));
+        when(paymentRepository.save(payment)).thenReturn(payment);
+
+        PaymentResponse response = paymentService.reconcileOrder("order_rec_1");
+
+        assertThat(response.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+        assertThat(response.getRazorpayPaymentId()).isEqualTo("pay_cap_77");
+        verify(enrollmentService).activatePaidEnrollment(student, paidCourse);
+    }
 }

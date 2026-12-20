@@ -13,7 +13,6 @@ import com.lms.enrollment.entity.EnrollmentStatus;
 import com.lms.enrollment.repository.EnrollmentRepository;
 import com.lms.exception.BusinessValidationException;
 import com.lms.exception.ForbiddenOperationException;
-import com.lms.media.producer.VideoEventProducer;
 import com.lms.progress.entity.Certificate;
 import com.lms.progress.repository.CertificateRepository;
 import com.lms.user.entity.Role;
@@ -40,6 +39,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequ
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 
@@ -53,7 +53,7 @@ class MediaServiceTest {
 
     @Mock private S3Client s3Client;
     @Mock private S3Presigner s3Presigner;
-    @Mock private VideoEventProducer videoEventProducer;
+    @Mock private MediaMetadataService mediaMetadataService;
     @Mock private CourseRepository courseRepository;
     @Mock private LessonRepository lessonRepository;
     @Mock private EnrollmentRepository enrollmentRepository;
@@ -74,6 +74,7 @@ class MediaServiceTest {
     void setUp() {
         ReflectionTestUtils.setField(mediaService, "bucketName", "lms-media-bucket");
         ReflectionTestUtils.setField(mediaService, "presignedUrlExpiry", 10);
+        ReflectionTestUtils.setField(mediaService, "videoSegmentExpiryMinutes", 120);
         ReflectionTestUtils.setField(mediaService, "appBaseUrl", "http://localhost:8080");
 
         instructor = User.builder().id(10L).email("inst@lms.local").role(Role.INSTRUCTOR).build();
@@ -95,26 +96,39 @@ class MediaServiceTest {
                 .build();
     }
 
+    private static final byte[] PNG_BYTES = new byte[]{
+            (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D
+    };
+    private static final byte[] MP4_BYTES = new byte[]{
+            0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'
+    };
+
     @Test
     void uploadThumbnail_updatesCourseAndDeletesOldThumbnail() throws Exception {
-        course.setThumbnailUrl("thumbnails/course-100/old.png");
         MockMultipartFile file = new MockMultipartFile(
-                "file", "cover.png", "image/png; charset=utf-8", "png-bytes".getBytes());
+                "file", "cover.png", "image/png; charset=utf-8", PNG_BYTES);
 
-        when(courseAccessHelper.getCurrentUser()).thenReturn(instructor);
-        when(courseRepository.findById(100L)).thenReturn(Optional.of(course));
+        when(mediaMetadataService.saveThumbnailKey(eq(100L), anyString()))
+                .thenReturn("thumbnails/course-100/old.png");
 
         String newKey = mediaService.uploadThumbnail(100L, file);
 
         assertThat(newKey).startsWith("thumbnails/course-100/").endsWith(".png");
-        assertThat(course.getThumbnailUrl()).isEqualTo(newKey);
+        verify(mediaMetadataService).authorizeThumbnailUpload(100L);
         verify(s3Client).putObject(any(PutObjectRequest.class), any(RequestBody.class));
-        verify(courseRepository).save(course);
+        verify(mediaMetadataService).saveThumbnailKey(100L, newKey);
         verify(s3Client).deleteObject(any(DeleteObjectRequest.class));
     }
 
     @Test
-    void uploadThumbnail_rejectsDisallowedMimeOrEmptyFile() {
+    void uploadThumbnail_rejectsSpoofedMagicBytesAndDisallowedMimeOrEmptyFile() {
+        MockMultipartFile spoofed = new MockMultipartFile(
+                "file", "evil.png", "image/png", "not-actually-png".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> mediaService.uploadThumbnail(100L, spoofed))
+                .isInstanceOf(BusinessValidationException.class)
+                .hasMessageContaining("does not match declared type");
+        verifyNoInteractions(s3Client);
+
         MockMultipartFile badType = new MockMultipartFile(
                 "file", "script.sh", "text/plain", "echo hi".getBytes());
         assertThatThrownBy(() -> mediaService.uploadThumbnail(100L, badType))
@@ -128,19 +142,35 @@ class MediaServiceTest {
     }
 
     @Test
-    void uploadVideo_marksProcessingAndPublishesEvent() throws Exception {
+    void uploadVideo_marksProcessingAndPublishesEvent_andCleansUpOnDbError() throws Exception {
         MockMultipartFile video = new MockMultipartFile(
-                "file", "lecture.mp4", "video/mp4", "mp4-bytes".getBytes());
-
-        when(courseAccessHelper.getCurrentUser()).thenReturn(instructor);
-        when(lessonRepository.findWithCourseById(200L)).thenReturn(Optional.of(lesson));
+                "file", "lecture.mp4", "video/mp4", MP4_BYTES);
 
         String key = mediaService.uploadVideo(200L, video);
 
         assertThat(key).startsWith("videos/raw/lesson-200/").endsWith(".mp4");
-        assertThat(lesson.getMediaStatus()).isEqualTo(MediaStatus.PROCESSING);
-        verify(lessonRepository).save(lesson);
-        verify(videoEventProducer).publishVideoUploaded(200L, key, "lecture.mp4");
+        verify(mediaMetadataService).authorizeLessonMediaUpload(200L);
+        verify(s3Client).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+        verify(mediaMetadataService).markVideoProcessing(200L, key, "lecture.mp4");
+
+        doThrow(new RuntimeException("DB outage"))
+                .when(mediaMetadataService).markVideoProcessing(eq(200L), anyString(), eq("lecture.mp4"));
+        assertThatThrownBy(() -> mediaService.uploadVideo(200L, video))
+                .isInstanceOf(RuntimeException.class);
+        verify(s3Client, atLeastOnce()).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
+    void getCourseThumbnailUrl_allowsPublishedCourseWithoutAuthAndSignsWithDefaultExpiry() throws Exception {
+        course.setThumbnailUrl("thumbnails/course-100/thumb.png");
+        when(courseRepository.findById(100L)).thenReturn(Optional.of(course));
+        mockPresignUrl("http://localhost:9000/signed-thumb");
+
+        String url = mediaService.getCourseThumbnailUrl(100L);
+
+        assertThat(url).isEqualTo("http://localhost:9000/signed-thumb");
+        verify(s3Presigner).presignGetObject(argThat((GetObjectPresignRequest req) ->
+                req != null && Duration.ofMinutes(10).equals(req.signatureDuration())));
     }
 
     @Test
@@ -206,6 +236,8 @@ class MediaServiceTest {
         assertThat(variant)
                 .contains("http://localhost:9000/signed/segment_000.ts")
                 .doesNotContain("\nsegment_000.ts\n");
+        verify(s3Presigner).presignGetObject(argThat((GetObjectPresignRequest req) ->
+                req != null && Duration.ofMinutes(120).equals(req.signatureDuration())));
     }
 
     @Test

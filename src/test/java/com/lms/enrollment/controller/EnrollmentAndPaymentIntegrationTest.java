@@ -33,6 +33,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -233,5 +234,90 @@ class EnrollmentAndPaymentIntegrationTest {
                         .header("Authorization", "Bearer " + instructorToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(2));
+    }
+
+    @Test
+    void webhookAndReconcile_unlockEnrollmentWithoutDirectVerifyCall() throws Exception {
+        User instructor = userRepository.findByEmailIgnoreCase("ep-inst@lms.com").orElseThrow();
+        Course webhookCourse = courseRepository.save(Course.builder()
+                .title("EP Webhook Course")
+                .slug("ep-webhook-course-" + System.currentTimeMillis())
+                .status(CourseStatus.PUBLISHED)
+                .price(BigDecimal.valueOf(499))
+                .instructor(instructor)
+                .build());
+
+        when(razorpayGateway.getKeyId()).thenReturn("rzp_test_key");
+        when(razorpayGateway.createOrder(any(), anyString(), anyString()))
+                .thenReturn("order_wh_int_001");
+        when(razorpayGateway.verifyWebhookSignature(anyString(), eq("valid_wh_sig")))
+                .thenReturn(true);
+        when(razorpayGateway.verifyWebhookSignature(anyString(), eq("invalid_wh_sig")))
+                .thenReturn(false);
+
+        mockMvc.perform(post("/api/payments/create-order")
+                        .header("Authorization", "Bearer " + student2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("courseId", webhookCourse.getId()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.razorpayOrderId").value("order_wh_int_001"));
+
+        String wrongAmountPayload = """
+                {
+                  "event": "payment.captured",
+                  "payload": {
+                    "payment": {
+                      "entity": {
+                        "id": "pay_wh_int_1",
+                        "order_id": "order_wh_int_001",
+                        "amount": 100
+                      }
+                    }
+                  }
+                }
+                """;
+
+        String webhookPayload = """
+                {
+                  "event": "payment.captured",
+                  "payload": {
+                    "payment": {
+                      "entity": {
+                        "id": "pay_wh_int_1",
+                        "order_id": "order_wh_int_001",
+                        "amount": 49900
+                      }
+                    }
+                  }
+                }
+                """;
+
+        mockMvc.perform(post("/api/payments/webhook")
+                        .header("X-Razorpay-Signature", "invalid_wh_sig")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(webhookPayload))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/payments/webhook")
+                        .header("X-Razorpay-Signature", "valid_wh_sig")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(wrongAmountPayload))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/payments/webhook")
+                        .header("X-Razorpay-Signature", "valid_wh_sig")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(webhookPayload))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/payments/orders/order_wh_int_001/reconcile")
+                        .header("Authorization", "Bearer " + student2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUCCESS"));
+
+        mockMvc.perform(get("/api/enrollments/check/" + webhookCourse.getId())
+                        .header("Authorization", "Bearer " + student2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.enrolled").value(true));
     }
 }
