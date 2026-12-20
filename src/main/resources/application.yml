@@ -86,6 +86,10 @@ application:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
   security:
     password-reset-expiration: ${PASSWORD_RESET_EXPIRATION_MS:1800000}
+    rate-limit:
+      enabled: ${AUTH_RATE_LIMIT_ENABLED:true}
+      max-requests: ${AUTH_RATE_LIMIT_MAX_REQUESTS:20}
+      window-seconds: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:60}
     jwt:
       secret-key: ${JWT_SECRET_KEY}
       access-token-expiration: ${JWT_ACCESS_EXPIRATION_MS:900000}
@@ -115,3 +119,7 @@ aws:
     secret-key: ${AWS_S3_SECRET_KEY}
     presigned-url-expiry: ${AWS_S3_PRESIGNED_EXPIRY_MINUTES:10}
     auto-create-bucket: ${AWS_S3_AUTO_CREATE_BUCKET:false}
+
+media:
+  transcoding:
+    timeout-minutes: ${TRANSCODING_TIMEOUT_MINUTES:15}

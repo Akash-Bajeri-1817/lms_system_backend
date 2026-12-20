@@ -28,4 +28,6 @@ public interface InstructorApplicationRepository
 
     @EntityGraph(attributePaths = {"applicant", "reviewedBy"})
     Optional<InstructorApplication> findByApplicantId(Long userId);
+
+    long countByStatus(ApplicationStatus status);
 }

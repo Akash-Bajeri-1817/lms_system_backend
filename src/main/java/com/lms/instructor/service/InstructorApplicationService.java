@@ -1,5 +1,6 @@
 package com.lms.instructor.service;
 
+import com.lms.admin.service.AdminAuditService;
 import com.lms.common.PageResponse;
 import com.lms.exception.BusinessValidationException;
 import com.lms.exception.ConflictException;
@@ -39,6 +40,7 @@ public class InstructorApplicationService {
     private final UserRepository userRepository;
     private final EmailService emailService;
     private final EmailTemplateService templateService;
+    private final AdminAuditService adminAuditService;
 
     @Transactional
     public ApplicationResponse apply(ApplicationRequest request) {
@@ -140,6 +142,16 @@ public class InstructorApplicationService {
         }
 
         InstructorApplication saved = applicationRepository.save(application);
+        String action = request.getDecision() == ApplicationStatus.APPROVED
+                ? "INSTRUCTOR_APPLICATION_APPROVED"
+                : "INSTRUCTOR_APPLICATION_REJECTED";
+        adminAuditService.record(
+                admin,
+                action,
+                "INSTRUCTOR_APPLICATION",
+                saved.getId(),
+                "Applicant: " + applicant.getEmail()
+        );
 
         if (request.getDecision() == ApplicationStatus.APPROVED) {
             schedulePostCommitEmail(

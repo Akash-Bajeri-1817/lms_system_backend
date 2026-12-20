@@ -4,8 +4,17 @@ springdoc:
   swagger-ui:
     enabled: false
 
+server:
+  forward-headers-strategy: framework
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
 spring:
   jpa:
+    open-in-view: false
     show-sql: false
 
 logging:
