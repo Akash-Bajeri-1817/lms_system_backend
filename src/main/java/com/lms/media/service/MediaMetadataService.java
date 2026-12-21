@@ -1,5 +1,6 @@
 package com.lms.media.service;
 
+import com.lms.common.TransactionAfterCommit;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.Lesson;
 import com.lms.course.entity.MediaStatus;
@@ -13,8 +14,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Executes short database transactions for media authorization and metadata persistence around S3 uploads.
@@ -69,7 +68,7 @@ public class MediaMetadataService {
         lesson.setMediaStatus(MediaStatus.PROCESSING);
         lessonRepository.save(lesson);
 
-        schedulePostCommit(() -> {
+        TransactionAfterCommit.run(() -> {
             videoEventProducer.publishVideoUploaded(lessonId, newKey, originalFilename);
             log.info("Video uploaded and transcoding event published for lesson: {}", lessonId);
         });
@@ -87,18 +86,5 @@ public class MediaMetadataService {
         lesson.setMediaStatus(MediaStatus.READY);
         lessonRepository.save(lesson);
         return previousKey;
-    }
-
-    private void schedulePostCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    task.run();
-                }
-            });
-        } else {
-            task.run();
-        }
     }
 }

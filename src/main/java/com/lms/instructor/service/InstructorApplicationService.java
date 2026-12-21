@@ -2,6 +2,7 @@ package com.lms.instructor.service;
 
 import com.lms.admin.service.AdminAuditService;
 import com.lms.common.PageResponse;
+import com.lms.common.TransactionAfterCommit;
 import com.lms.exception.BusinessValidationException;
 import com.lms.exception.ConflictException;
 import com.lms.exception.ResourceNotFoundException;
@@ -24,8 +25,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 
@@ -154,17 +153,17 @@ public class InstructorApplicationService {
         );
 
         if (request.getDecision() == ApplicationStatus.APPROVED) {
-            schedulePostCommitEmail(
+            TransactionAfterCommit.run(() -> emailService.sendEmail(
                     applicant.getEmail(),
                     "Your Instructor Application is Approved!",
                     templateService.instructorApprovedEmail(applicant.getFirstName())
-            );
+            ));
         } else {
-            schedulePostCommitEmail(
+            TransactionAfterCommit.run(() -> emailService.sendEmail(
                     applicant.getEmail(),
                     "Instructor Application Update",
                     templateService.instructorRejectedEmail(applicant.getFirstName(), saved.getRejectionReason())
-            );
+            ));
         }
 
         return mapToResponse(saved);
@@ -196,18 +195,5 @@ public class InstructorApplicationService {
                                 : null
                 )
                 .build();
-    }
-
-    private void schedulePostCommitEmail(String to, String subject, String htmlBody) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    emailService.sendEmail(to, subject, htmlBody);
-                }
-            });
-        } else {
-            emailService.sendEmail(to, subject, htmlBody);
-        }
     }
 }

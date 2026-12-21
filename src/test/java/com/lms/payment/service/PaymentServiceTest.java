@@ -60,7 +60,8 @@ class PaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        CourseAccessHelper accessHelper = new CourseAccessHelper(userRepository, enrollmentRepository);
+        CourseAccessHelper accessHelper = new CourseAccessHelper(
+                new com.lms.user.service.CurrentUserService(userRepository), enrollmentRepository);
         paymentService = new PaymentService(
                 paymentRepository,
                 courseRepository,

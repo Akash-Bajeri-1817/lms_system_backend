@@ -1,6 +1,7 @@
 package com.lms.enrollment.service;
 
 import com.lms.common.PageResponse;
+import com.lms.common.TransactionAfterCommit;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
@@ -19,13 +20,10 @@ import com.lms.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -71,7 +69,7 @@ public class EnrollmentService {
 
         Enrollment saved = activateOrCreateEnrollment(student, course, existingOpt.orElse(null));
 
-        schedulePostCommit(() -> {
+        TransactionAfterCommit.run(() -> {
             safeUpdateStudentCount(courseId, 1);
             emailService.sendEmail(
                     student.getEmail(),
@@ -99,7 +97,7 @@ public class EnrollmentService {
 
         Enrollment saved = activateOrCreateEnrollment(student, course, existingOpt.orElse(null));
         if (countIncrementNeeded) {
-            schedulePostCommit(() -> safeUpdateStudentCount(course.getId(), 1));
+            TransactionAfterCommit.run(() -> safeUpdateStudentCount(course.getId(), 1));
         }
         return saved;
     }
@@ -161,7 +159,7 @@ public class EnrollmentService {
         enrollment.setStatus(EnrollmentStatus.DROPPED);
         Enrollment saved = enrollmentRepository.save(enrollment);
 
-        schedulePostCommit(() -> safeUpdateStudentCount(courseId, -1));
+        TransactionAfterCommit.run(() -> safeUpdateStudentCount(courseId, -1));
         return mapToResponse(saved);
     }
 
@@ -203,19 +201,6 @@ public class EnrollmentService {
 
     private String formatFullName(User user) {
         return user.getFirstName() + " " + user.getLastName();
-    }
-
-    private void schedulePostCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    task.run();
-                }
-            });
-        } else {
-            task.run();
-        }
     }
 
     private void safeUpdateStudentCount(Long courseId, int delta) {

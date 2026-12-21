@@ -55,7 +55,8 @@ class ModuleServiceTest {
 
     @BeforeEach
     void setUp() {
-        CourseAccessHelper accessHelper = new CourseAccessHelper(userRepository, enrollmentRepository);
+        CourseAccessHelper accessHelper = new CourseAccessHelper(
+                new com.lms.user.service.CurrentUserService(userRepository), enrollmentRepository);
         moduleService = new ModuleService(moduleRepository, lessonRepository, courseRepository, accessHelper);
 
         owner = User.builder().id(1L).email("owner@lms.com").firstName("Alice").lastName("Dev").role(Role.INSTRUCTOR).enabled(true).build();

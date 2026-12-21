@@ -1,6 +1,7 @@
 package com.lms.payment.service;
 
 import com.lms.common.PageResponse;
+import com.lms.common.TransactionAfterCommit;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
@@ -32,8 +33,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -273,7 +272,7 @@ public class PaymentService {
     }
 
     private void scheduleSuccessEmail(User student, Payment payment) {
-        schedulePostCommit(() -> emailService.sendEmail(
+        TransactionAfterCommit.run(() -> emailService.sendEmail(
                 student.getEmail(),
                 "Payment Successful — " + payment.getCourse().getTitle(),
                 templateService.paymentSuccessEmail(
@@ -333,18 +332,5 @@ public class PaymentService {
                 .createdAt(p.getCreatedAt())
                 .updatedAt(p.getUpdatedAt())
                 .build();
-    }
-
-    private void schedulePostCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    task.run();
-                }
-            });
-        } else {
-            task.run();
-        }
     }
 }

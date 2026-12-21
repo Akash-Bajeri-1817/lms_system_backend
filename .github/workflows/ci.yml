@@ -24,8 +24,11 @@ jobs:
       - name: Grant execute permission for Maven wrapper
         run: chmod +x mvnw
 
-      - name: Run unit and integration tests
+      - name: Run unit, integration, and PostgreSQL Testcontainers suite
         run: ./mvnw test -B
 
       - name: Verify package build
         run: ./mvnw package -DskipTests -B
+
+      - name: Verify Docker image build
+        run: docker build -t lms-backend:ci .
