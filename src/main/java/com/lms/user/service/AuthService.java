@@ -1,5 +1,6 @@
 package com.lms.user.service;
 
+import com.lms.common.TransactionAfterCommit;
 import com.lms.exception.BusinessValidationException;
 import com.lms.exception.ConflictException;
 import com.lms.exception.ForbiddenOperationException;
@@ -24,8 +25,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -71,11 +70,11 @@ public class AuthService {
         User saved = userRepository.save(user);
         AuthResponse response = issueTokenPair(saved);
 
-        schedulePostCommitEmail(
+        TransactionAfterCommit.run(() -> emailService.sendEmail(
                 saved.getEmail(),
                 "Welcome to LMS Platform!",
                 templateService.welcomeEmail(saved.getFirstName())
-        );
+        ));
 
         return response;
     }
@@ -155,11 +154,11 @@ public class AuthService {
 
                     passwordResetTokenRepository.save(resetToken);
 
-                    schedulePostCommitEmail(
+                    TransactionAfterCommit.run(() -> emailService.sendEmail(
                             user.getEmail(),
                             "Reset Your LMS Platform Password",
                             templateService.passwordResetEmail(user.getFirstName(), rawToken)
-                    );
+                    ));
                 });
     }
 
@@ -212,18 +211,5 @@ public class AuthService {
 
     private String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private void schedulePostCommitEmail(String to, String subject, String htmlBody) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    emailService.sendEmail(to, subject, htmlBody);
-                }
-            });
-        } else {
-            emailService.sendEmail(to, subject, htmlBody);
-        }
     }
 }

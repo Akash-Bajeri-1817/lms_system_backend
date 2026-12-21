@@ -6,6 +6,7 @@ import com.lms.assessment.event.QuizPassedEvent;
 import com.lms.assessment.repository.QuizRepository;
 import com.lms.assessment.repository.SubmissionRepository;
 import com.lms.common.PageResponse;
+import com.lms.common.TransactionAfterCommit;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
@@ -27,8 +28,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -262,7 +261,7 @@ public class QuizService {
         String finalPercentage = saved.getPercentage().toString();
         boolean finalPassed = saved.isPassed();
 
-        schedulePostCommit(() -> emailService.sendEmail(
+        TransactionAfterCommit.run(() -> emailService.sendEmail(
                 studentEmail,
                 "Quiz Result: " + quizTitle,
                 templateService.quizResultEmail(
@@ -445,18 +444,5 @@ public class QuizService {
                 .submittedAt(s.getSubmittedAt())
                 .answers(breakdown)
                 .build();
-    }
-
-    private void schedulePostCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    task.run();
-                }
-            });
-        } else {
-            task.run();
-        }
     }
 }

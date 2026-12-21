@@ -10,7 +10,6 @@ import com.lms.assessment.repository.QuizRepository;
 import com.lms.common.PageResponse;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
-import com.lms.course.service.CourseAccessHelper;
 import com.lms.enrollment.entity.EnrollmentStatus;
 import com.lms.enrollment.repository.EnrollmentRepository;
 import com.lms.exception.BusinessValidationException;
@@ -25,9 +24,9 @@ import com.lms.user.entity.Role;
 import com.lms.user.entity.User;
 import com.lms.user.repository.RefreshTokenRepository;
 import com.lms.user.repository.UserRepository;
+import com.lms.user.service.CurrentUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -42,8 +41,6 @@ import java.math.BigDecimal;
 @RequiredArgsConstructor
 public class AdminService {
 
-    private static final int MAX_PAGE_SIZE = 50;
-
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final CourseRepository courseRepository;
@@ -55,7 +52,7 @@ public class AdminService {
     private final ReviewRepository reviewRepository;
     private final AdminAuditLogRepository auditLogRepository;
     private final AdminAuditService adminAuditService;
-    private final CourseAccessHelper courseAccessHelper;
+    private final CurrentUserService currentUserService;
 
     @Transactional(readOnly = true)
     public PlatformAnalyticsResponse getPlatformAnalytics() {
@@ -88,11 +85,7 @@ public class AdminService {
 
     @Transactional(readOnly = true)
     public PageResponse<AdminUserResponse> getUsers(Role role, Boolean enabled, int page, int size) {
-        Pageable pageable = PageRequest.of(
-                Math.max(0, page),
-                Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
-                Sort.by("createdAt").descending()
-        );
+        Pageable pageable = PageResponse.pageRequest(page, size, Sort.by("createdAt").descending());
 
         Page<User> users;
         if (role != null && enabled != null) {
@@ -110,7 +103,7 @@ public class AdminService {
 
     @Transactional
     public AdminUserResponse updateUserStatus(Long userId, UpdateUserStatusRequest request) {
-        User actor = courseAccessHelper.getCurrentUser();
+        User actor = currentUserService.getCurrentUser();
         if (actor.getId().equals(userId)) {
             throw new BusinessValidationException("You cannot change your own account status");
         }
@@ -137,7 +130,7 @@ public class AdminService {
 
     @Transactional(readOnly = true)
     public PageResponse<AdminAuditLogResponse> getAuditLogs(String action, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
+        Pageable pageable = PageResponse.pageRequest(page, size);
         Page<AdminAuditLog> logs = action != null && !action.isBlank()
                 ? auditLogRepository.findByActionOrderByCreatedAtDesc(action.trim(), pageable)
                 : auditLogRepository.findAllByOrderByCreatedAtDesc(pageable);

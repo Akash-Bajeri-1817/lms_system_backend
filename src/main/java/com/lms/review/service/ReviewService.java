@@ -1,6 +1,7 @@
 package com.lms.review.service;
 
 import com.lms.admin.service.AdminAuditService;
+import com.lms.common.TransactionAfterCommit;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
@@ -23,8 +24,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.HashMap;
 import java.util.List;
@@ -75,7 +74,7 @@ public class ReviewService {
                 .build();
 
         Review saved = reviewRepository.save(review);
-        schedulePostCommit(() -> safeSyncCourseRating(courseId));
+        TransactionAfterCommit.run(() -> safeSyncCourseRating(courseId));
         return mapToResponse(saved);
     }
 
@@ -89,7 +88,7 @@ public class ReviewService {
         review.setComment(normalizeComment(request.getComment()));
 
         Review saved = reviewRepository.save(review);
-        schedulePostCommit(() -> safeSyncCourseRating(courseId));
+        TransactionAfterCommit.run(() -> safeSyncCourseRating(courseId));
         return mapToResponse(saved);
     }
 
@@ -100,7 +99,7 @@ public class ReviewService {
                 .orElseThrow(() -> new ResourceNotFoundException("Review not found"));
 
         reviewRepository.delete(review);
-        schedulePostCommit(() -> safeSyncCourseRating(courseId));
+        TransactionAfterCommit.run(() -> safeSyncCourseRating(courseId));
     }
 
     @Transactional
@@ -117,7 +116,7 @@ public class ReviewService {
                 reviewId,
                 "Deleted review on courseId=" + courseId
         );
-        schedulePostCommit(() -> safeSyncCourseRating(courseId));
+        TransactionAfterCommit.run(() -> safeSyncCourseRating(courseId));
         log.info("Review {} deleted by admin moderation for course {}", reviewId, courseId);
     }
 
@@ -191,18 +190,5 @@ public class ReviewService {
                 .createdAt(r.getCreatedAt())
                 .updatedAt(r.getUpdatedAt())
                 .build();
-    }
-
-    private void schedulePostCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    task.run();
-                }
-            });
-        } else {
-            task.run();
-        }
     }
 }

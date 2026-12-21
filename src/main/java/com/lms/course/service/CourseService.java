@@ -1,6 +1,7 @@
 package com.lms.course.service;
 
 import com.lms.common.PageResponse;
+import com.lms.common.TransactionAfterCommit;
 import com.lms.course.dto.CourseDetailResponse;
 import com.lms.course.dto.CourseRequest;
 import com.lms.course.dto.CourseResponse;
@@ -22,8 +23,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Locale;
@@ -72,7 +71,7 @@ public class CourseService {
 
         Course saved = courseRepository.save(course);
         if (saved.getStatus() == CourseStatus.PUBLISHED) {
-            schedulePostCommit(() -> safeIndexCourse(saved));
+            TransactionAfterCommit.run(() -> safeIndexCourse(saved));
         }
 
         return mapToResponse(saved);
@@ -86,7 +85,7 @@ public class CourseService {
 
         course.setStatus(CourseStatus.PUBLISHED);
         Course saved = courseRepository.save(course);
-        schedulePostCommit(() -> safeIndexCourse(saved));
+        TransactionAfterCommit.run(() -> safeIndexCourse(saved));
 
         return mapToResponse(saved);
     }
@@ -99,7 +98,7 @@ public class CourseService {
 
         course.setStatus(CourseStatus.ARCHIVED);
         Course saved = courseRepository.save(course);
-        schedulePostCommit(() -> safeRemoveCourse(saved.getId()));
+        TransactionAfterCommit.run(() -> safeRemoveCourse(saved.getId()));
 
         return mapToResponse(saved);
     }
@@ -117,7 +116,7 @@ public class CourseService {
         }
 
         courseRepository.delete(course);
-        schedulePostCommit(() -> safeRemoveCourse(id));
+        TransactionAfterCommit.run(() -> safeRemoveCourse(id));
     }
 
     @Transactional(readOnly = true)
@@ -236,19 +235,6 @@ public class CourseService {
 
     private String trimOrNull(String value) {
         return value == null ? null : value.trim();
-    }
-
-    private void schedulePostCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    task.run();
-                }
-            });
-        } else {
-            task.run();
-        }
     }
 
     private void safeIndexCourse(Course course) {

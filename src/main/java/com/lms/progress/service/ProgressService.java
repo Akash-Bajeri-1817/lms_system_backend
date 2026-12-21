@@ -3,6 +3,7 @@ package com.lms.progress.service;
 import com.lms.assessment.event.QuizPassedEvent;
 import com.lms.assessment.repository.QuizRepository;
 import com.lms.assessment.repository.SubmissionRepository;
+import com.lms.common.TransactionAfterCommit;
 import com.lms.course.entity.Course;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.entity.Lesson;
@@ -33,8 +34,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.time.Year;
@@ -268,7 +267,7 @@ public class ProgressService {
         String courseTitle = course.getTitle();
         String issuedNumber = saved.getCertificateNumber();
 
-        schedulePostCommit(() -> emailService.sendEmail(
+        TransactionAfterCommit.run(() -> emailService.sendEmail(
                 email,
                 "Certificate Earned — " + courseTitle,
                 templateService.certificateEmail(firstName, courseTitle, issuedNumber)
@@ -311,18 +310,5 @@ public class ProgressService {
                 .certificateNumber(c.getCertificateNumber())
                 .issuedAt(c.getIssuedAt())
                 .build();
-    }
-
-    private void schedulePostCommit(Runnable task) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    task.run();
-                }
-            });
-        } else {
-            task.run();
-        }
     }
 }
