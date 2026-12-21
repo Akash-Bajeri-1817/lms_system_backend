@@ -52,7 +52,8 @@ class CourseServiceTest {
 
     @BeforeEach
     void setUp() {
-        CourseAccessHelper accessHelper = new CourseAccessHelper(userRepository, enrollmentRepository);
+        CourseAccessHelper accessHelper = new CourseAccessHelper(
+                new com.lms.user.service.CurrentUserService(userRepository), enrollmentRepository);
         courseService = new CourseService(
                 courseRepository,
                 moduleRepository,

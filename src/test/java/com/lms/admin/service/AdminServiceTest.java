@@ -10,7 +10,6 @@ import com.lms.assessment.repository.QuizRepository;
 import com.lms.common.PageResponse;
 import com.lms.course.entity.CourseStatus;
 import com.lms.course.repository.CourseRepository;
-import com.lms.course.service.CourseAccessHelper;
 import com.lms.enrollment.entity.EnrollmentStatus;
 import com.lms.enrollment.repository.EnrollmentRepository;
 import com.lms.exception.BusinessValidationException;
@@ -24,6 +23,7 @@ import com.lms.user.entity.Role;
 import com.lms.user.entity.User;
 import com.lms.user.repository.RefreshTokenRepository;
 import com.lms.user.repository.UserRepository;
+import com.lms.user.service.CurrentUserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -57,7 +57,7 @@ class AdminServiceTest {
     @Mock private ReviewRepository reviewRepository;
     @Mock private AdminAuditLogRepository auditLogRepository;
     @Mock private AdminAuditService adminAuditService;
-    @Mock private CourseAccessHelper courseAccessHelper;
+    @Mock private CurrentUserService currentUserService;
 
     @InjectMocks
     private AdminService adminService;
@@ -107,7 +107,7 @@ class AdminServiceTest {
         req.setEnabled(false);
         req.setReason("Policy violation");
 
-        when(courseAccessHelper.getCurrentUser()).thenReturn(admin);
+        when(currentUserService.getCurrentUser()).thenReturn(admin);
 
         assertThatThrownBy(() -> adminService.updateUserStatus(1L, req))
                 .isInstanceOf(BusinessValidationException.class)
